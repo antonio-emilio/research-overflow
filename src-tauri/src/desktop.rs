@@ -1,0 +1,955 @@
+use crate::{
+    git,
+    index::{Hit, Index},
+    workspace::{self as ws, error, Document, Entry, Paper, Result, Workspace},
+};
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use serde::{Deserialize, Serialize};
+use std::{
+    io::Write,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
+};
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+
+#[derive(Clone)]
+struct Active {
+    root: PathBuf,
+    generation: Arc<AtomicU64>,
+    index: Arc<Mutex<(Option<u64>, Index)>>,
+    _watcher: Arc<RecommendedWatcher>,
+}
+#[derive(Default)]
+struct Session(Mutex<Option<Active>>);
+
+impl Session {
+    fn active(&self) -> Result<Active> {
+        self.0
+            .lock()
+            .map_err(error)?
+            .clone()
+            .ok_or_else(|| "Open a workspace first.".into())
+    }
+}
+
+#[derive(Serialize)]
+struct Opened {
+    root: PathBuf,
+    workspace: Workspace,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Recent {
+    root: PathBuf,
+    name: String,
+}
+
+fn recent_file(app: &AppHandle) -> Result<PathBuf> {
+    Ok(app
+        .path()
+        .app_local_data_dir()
+        .map_err(error)?
+        .join("recents.json"))
+}
+
+fn read_recents(app: &AppHandle) -> Vec<Recent> {
+    recent_file(app)
+        .ok()
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn record_recent(app: &AppHandle, opened: &Opened) -> Result<()> {
+    use std::io::Write;
+    let mut entries = read_recents(app);
+    entries.retain(|entry| entry.root != opened.root);
+    entries.insert(
+        0,
+        Recent {
+            root: opened.root.clone(),
+            name: opened.workspace.name.clone(),
+        },
+    );
+    entries.truncate(6);
+    let path = recent_file(app)?;
+    let parent = path.parent().ok_or("Invalid application data folder.")?;
+    std::fs::create_dir_all(parent).map_err(error)?;
+    let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(error)?;
+    temp.write_all(&serde_json::to_vec(&entries).map_err(error)?)
+        .map_err(error)?;
+    temp.persist(&path).map_err(error)?;
+    Ok(())
+}
+
+#[tauri::command]
+fn recent_workspaces(app: AppHandle) -> Vec<Recent> {
+    read_recents(&app)
+}
+
+async fn background<T: Send + 'static>(
+    task: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(error)?
+}
+
+#[tauri::command]
+async fn select_workspace(
+    app: AppHandle,
+    session: State<'_, Session>,
+    mode: String,
+    name: String,
+    description: String,
+    target: Option<String>,
+    initialize_if_missing: bool,
+) -> Result<Option<Opened>> {
+    let active = background(move || {
+        let root = if mode == "recent" {
+            let selected = PathBuf::from(target.as_deref().ok_or("Select a recent workspace.")?);
+            if !read_recents(&app)
+                .iter()
+                .any(|recent| recent.root == selected)
+            {
+                return Err("Choose this workspace using the folder picker.".into());
+            }
+            let canonical = selected.canonicalize()
+                .map_err(|cause| format!("Could not open the recent workspace. If it moved, select its new location: {cause}"))?;
+            if canonical != selected {
+                return Err(
+                    "The workspace location changed. Select it again using the folder picker."
+                        .into(),
+                );
+            }
+            canonical
+        } else {
+            let Some(path) = app.dialog().file().blocking_pick_folder() else {
+                return Ok(None);
+            };
+            path.into_path()
+                .map_err(|cause| format!("Could not read the selected folder: {cause}"))?
+                .canonicalize()
+                .map_err(|cause| format!("Could not access the selected folder: {cause}"))?
+        };
+        let root = if mode == "clone" {
+            git::clone_workspace(&root, name.trim(), target.as_deref().unwrap_or("").trim(), initialize_if_missing)?
+        } else {
+            root
+        };
+        let workspace = match mode.as_str() {
+            "create" => ws::create(&root, &name, &description)?,
+            "open" if !ws::manifest_exists(&root)? => {
+                let folder = root.file_name().and_then(|value| value.to_str()).filter(|value| !value.trim().is_empty())
+                    .ok_or("Select a named folder for the workspace.")?;
+                let confirmed = app.dialog()
+                    .message(format!("“{folder}” has no Research Studio workspace manifest. Set up this folder as a workspace? This adds the manifest and standard folders, and adds a cache rule to .gitignore."))
+                    .title("Set up workspace")
+                    .buttons(MessageDialogButtons::OkCancelCustom("Set up workspace".into(), "Cancel".into()))
+                    .blocking_show();
+                if !confirmed { return Ok(None); }
+                ws::create(&root, folder, "")?
+            }
+            "open" | "recent" | "clone" => ws::open(&root)?,
+            _ => return Err("Unsupported workspace operation.".into()),
+        };
+        let generation = Arc::new(AtomicU64::new(0));
+        let changes = generation.clone();
+        let root_for_events = root.clone();
+        let mut watcher =
+            notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+                if let Ok(event) = event {
+                    if !event.kind.is_access()
+                        && event.paths.iter().any(|path| {
+                            path.strip_prefix(&root_for_events).is_ok_and(|relative| {
+                                !relative.components().any(|part| {
+                                    matches!(
+                                        part.as_os_str().to_str(),
+                                        Some(".git" | ".researchstudio-cache" | "node_modules")
+                                    )
+                                })
+                            })
+                        })
+                    {
+                        changes.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+            })
+            .map_err(error)?;
+        watcher
+            .watch(&root, RecursiveMode::Recursive)
+            .map_err(|cause| format!("Could not watch the workspace folder: {cause}"))?;
+        let active = Active {
+            root: root.clone(),
+            generation,
+            index: Arc::new(Mutex::new((None, Index::new()?))),
+            _watcher: Arc::new(watcher),
+        };
+        let opened = Opened { root, workspace };
+        if let Err(error) = record_recent(&app, &opened) {
+            eprintln!("Could not update recent workspaces: {error}");
+        }
+        Ok(Some((active, opened)))
+    })
+    .await?;
+    let Some((active, opened)) = active else {
+        return Ok(None);
+    };
+    *session.0.lock().map_err(error)? = Some(active);
+    Ok(Some(opened))
+}
+
+#[tauri::command]
+fn generation(session: State<'_, Session>) -> Result<u64> {
+    Ok(session.active()?.generation.load(Ordering::Relaxed))
+}
+
+#[tauri::command]
+async fn files(session: State<'_, Session>) -> Result<Vec<Entry>> {
+    let active = session.active()?;
+    background(move || ws::entries(&active.root)).await
+}
+#[tauri::command]
+async fn read_file(session: State<'_, Session>, path: String) -> Result<Document> {
+    let active = session.active()?;
+    background(move || ws::read(&active.root, &path)).await
+}
+#[tauri::command]
+async fn save_file(
+    session: State<'_, Session>,
+    path: String,
+    text: String,
+    revision: Option<String>,
+    schedule: Option<Schedule>,
+) -> Result<String> {
+    let active = session.active()?;
+    if path.starts_with("projects/")
+        && std::path::Path::new(&path)
+            .components()
+            .nth(2)
+            .is_some_and(|component| component.as_os_str() == "files")
+    {
+        return Err("Project source files are read-only in Research Studio.".into());
+    }
+    if ![
+        "knowledge/",
+        "journal/",
+        "tasks/",
+        "projects/",
+        "experiments/",
+        "publications/",
+        "templates/",
+        "literature/reviews/",
+    ]
+    .iter()
+    .any(|prefix| path.starts_with(prefix))
+        || !path.ends_with(".md")
+    {
+        return Err("Only research Markdown documents can be edited here.".into());
+    }
+    if text.len() > 16 * 1024 * 1024 {
+        return Err("Document exceeds 16 MiB.".into());
+    }
+    background(move || {
+        let text = if let Some(schedule) = schedule {
+            if !match schedule.kind.as_str() {
+                "meeting" => path.starts_with("journal/meetings/"),
+                "task" | "deadline" => path.starts_with("tasks/"),
+                _ => false,
+            } {
+                return Err("Invalid calendar record.".into());
+            }
+            crate::tasks::schedule(&text, &schedule.date, &schedule.kind)?
+        } else {
+            text
+        };
+        ws::write(&active.root, &path, text.as_bytes(), revision.as_deref())
+    }).await
+}
+
+#[derive(Deserialize)]
+struct Schedule {
+    date: String,
+    kind: String,
+}
+#[tauri::command]
+async fn list_papers(session: State<'_, Session>) -> Result<Vec<Paper>> {
+    let active = session.active()?;
+    background(move || ws::papers(&active.root)).await
+}
+#[tauri::command]
+async fn import_paper(app: AppHandle, session: State<'_, Session>) -> Result<Option<Paper>> {
+    let active = session.active()?;
+    background(move || {
+        let Some(path) = app
+            .dialog()
+            .file()
+            .add_filter("PDF", &["pdf"])
+            .blocking_pick_file()
+        else {
+            return Ok(None);
+        };
+        let path = path.into_path().map_err(error)?;
+        let title = path
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .unwrap_or("Untitled paper")
+            .to_owned();
+        ws::import_pdf(&active.root, &path, title, vec![], String::new()).map(Some)
+    })
+    .await
+}
+#[tauri::command]
+async fn attach_paper_pdf(
+    app: AppHandle,
+    session: State<'_, Session>,
+    id: String,
+) -> Result<Option<Paper>> {
+    let active = session.active()?;
+    background(move || {
+        let Some(path) = app
+            .dialog()
+            .file()
+            .add_filter("PDF", &["pdf"])
+            .blocking_pick_file()
+        else {
+            return Ok(None);
+        };
+        let path = path.into_path().map_err(error)?;
+        ws::attach_pdf(&active.root, &id, &path).map(Some)
+    })
+    .await
+}
+
+#[derive(Serialize)]
+struct BibtexFile {
+    filename: String,
+    contents: String,
+}
+
+#[tauri::command]
+async fn pick_bibtex(app: AppHandle, session: State<'_, Session>) -> Result<Option<BibtexFile>> {
+    use std::io::Read;
+    session.active()?;
+    background(move || {
+        let Some(path) = app
+            .dialog()
+            .file()
+            .add_filter("BibTeX", &["bib", "bibtex"])
+            .blocking_pick_file()
+        else {
+            return Ok(None);
+        };
+        let path = path.into_path().map_err(error)?;
+        let filename = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or("Invalid BibTeX filename.")?
+            .to_owned();
+        let mut contents = String::new();
+        let limit = crate::bibliography_import::MAX_BIB_BYTES;
+        std::fs::File::open(path)
+            .map_err(error)?
+            .take(limit as u64 + 1)
+            .read_to_string(&mut contents)
+            .map_err(|e| format!("Could not read the BibTeX as UTF-8: {e}"))?;
+        if contents.len() > limit {
+            return Err("Select a BibTeX file of at most 4 MiB.".into());
+        }
+        Ok(Some(BibtexFile { filename, contents }))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn bibliography_queries(
+    session: State<'_, Session>,
+) -> Result<Vec<crate::bibliography_import::Query>> {
+    let active = session.active()?;
+    background(move || crate::bibliography_import::queries(&active.root)).await
+}
+#[tauri::command]
+async fn create_bibliography_query(
+    session: State<'_, Session>,
+    name: String,
+    database: String,
+    expression: String,
+) -> Result<crate::bibliography_import::Query> {
+    let active = session.active()?;
+    background(move || {
+        crate::bibliography_import::create_query(&active.root, name, database, expression)
+    })
+    .await
+}
+#[tauri::command]
+async fn bibliography_runs(
+    session: State<'_, Session>,
+    id: String,
+) -> Result<Vec<crate::bibliography_import::Run>> {
+    let active = session.active()?;
+    background(move || crate::bibliography_import::runs(&active.root, &id)).await
+}
+#[tauri::command]
+async fn preview_bibliography_run(
+    session: State<'_, Session>,
+    id: String,
+    batch: crate::bibliography_import::Batch,
+) -> Result<crate::bibliography_import::Preview> {
+    let active = session.active()?;
+    background(move || crate::bibliography_import::preview(&active.root, &id, &batch)).await
+}
+#[tauri::command]
+async fn commit_bibliography_run(
+    session: State<'_, Session>,
+    id: String,
+    batch: crate::bibliography_import::Batch,
+    signature: String,
+) -> Result<crate::bibliography_import::Run> {
+    let active = session.active()?;
+    background(move || crate::bibliography_import::commit(&active.root, &id, &batch, &signature))
+        .await
+}
+
+#[tauri::command]
+async fn paper_document(session: State<'_, Session>, id: String) -> Result<(Paper, String)> {
+    let active = session.active()?;
+    uuid::Uuid::parse_str(&id).map_err(error)?;
+    background(move || {
+        let doc = ws::read(&active.root, &format!("literature/papers/{id}/paper.yaml"))?;
+        Ok((
+            serde_yaml::from_str(&doc.text).map_err(error)?,
+            doc.revision,
+        ))
+    })
+    .await
+}
+#[tauri::command]
+async fn save_paper(session: State<'_, Session>, paper: Paper, revision: String) -> Result<String> {
+    let active = session.active()?;
+    background(move || ws::save_paper(&active.root, paper, &revision)).await
+}
+
+#[tauri::command]
+async fn lookup_doi(
+    session: State<'_, Session>,
+    doi: String,
+) -> Result<crate::metadata::Retrieved> {
+    session.active()?;
+    background(move || crate::metadata::crossref(&doi)).await
+}
+
+fn image_extension(bytes: &[u8]) -> Result<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Ok("png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Ok("jpg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Ok("gif")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        Ok("webp")
+    } else {
+        Err("Select a PNG, JPEG, GIF or WebP image.".into())
+    }
+}
+
+#[tauri::command]
+async fn import_image(app: AppHandle, session: State<'_, Session>) -> Result<Option<String>> {
+    let active = session.active()?;
+    background(move || {
+        use std::io::Read;
+        let Some(picked) = app
+            .dialog()
+            .file()
+            .add_filter("Image", &["png", "jpg", "jpeg", "gif", "webp"])
+            .blocking_pick_file()
+        else {
+            return Ok(None);
+        };
+        let path = picked.into_path().map_err(error)?;
+        let limit = 24 * 1024 * 1024;
+        let mut image = Vec::new();
+        std::fs::File::open(path)
+            .map_err(error)?
+            .take(limit + 1)
+            .read_to_end(&mut image)
+            .map_err(error)?;
+        if image.len() as u64 > limit {
+            return Err("Image exceeds 24 MiB.".into());
+        }
+        let extension = image_extension(&image)?;
+        let target = format!("assets/{}.{extension}", uuid::Uuid::new_v4());
+        ws::write(&active.root, &target, &image, None)?;
+        Ok(Some(target))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn load_image(session: State<'_, Session>, path: String) -> Result<tauri::ipc::Response> {
+    let active = session.active()?;
+    if !path.starts_with("assets/") {
+        return Err("Images must reside in the workspace assets directory.".into());
+    }
+    background(move || {
+        let bytes = ws::read_bytes(&active.root, &path, 24 * 1024 * 1024)?;
+        image_extension(&bytes)?;
+        Ok(tauri::ipc::Response::new(bytes))
+    })
+    .await
+}
+#[tauri::command]
+async fn pdf(session: State<'_, Session>, path: String) -> Result<tauri::ipc::Response> {
+    let active = session.active()?;
+    if !path.to_ascii_lowercase().ends_with(".pdf") {
+        return Err("Choose a PDF file.".into());
+    }
+    background(move || {
+        ws::read_bytes(&active.root, &path, 128 * 1024 * 1024).map(tauri::ipc::Response::new)
+    })
+    .await
+}
+#[tauri::command]
+async fn export_pdf(session: State<'_, Session>, id: String, bytes: Vec<u8>) -> Result<String> {
+    let active = session.active()?;
+    uuid::Uuid::parse_str(&id).map_err(error)?;
+    if bytes.len() > 128 * 1024 * 1024 || !bytes.starts_with(b"%PDF-") {
+        return Err("Invalid PDF export.".into());
+    }
+    background(move || {
+        ws::read(&active.root, &format!("literature/papers/{id}/paper.yaml"))?;
+        let path = format!(
+            "literature/papers/{id}/annotated-{}.pdf",
+            uuid::Uuid::new_v4()
+        );
+        ws::write(&active.root, &path, &bytes, None)?;
+        Ok(path)
+    })
+    .await
+}
+#[tauri::command]
+async fn reading_preferences(
+    session: State<'_, Session>,
+) -> Result<(crate::reading::Preferences, Option<String>)> {
+    let active = session.active()?;
+    background(move || crate::reading::read(&active.root)).await
+}
+
+#[tauri::command]
+async fn save_reading_preferences(
+    session: State<'_, Session>,
+    preferences: crate::reading::Preferences,
+    revision: Option<String>,
+) -> Result<String> {
+    let active = session.active()?;
+    background(move || crate::reading::save(&active.root, &preferences, revision.as_deref())).await
+}
+
+#[tauri::command]
+async fn annotation_document(session: State<'_, Session>, id: String) -> Result<Option<Document>> {
+    let active = session.active()?;
+    uuid::Uuid::parse_str(&id).map_err(error)?;
+    background(move || {
+        let path = format!("literature/papers/{id}/annotations.json");
+        if !ws::resolve(&active.root, &path)?
+            .try_exists()
+            .map_err(error)?
+        {
+            return Ok(None);
+        }
+        ws::read(&active.root, &path).map(Some)
+    })
+    .await
+}
+#[tauri::command]
+async fn save_annotations(
+    session: State<'_, Session>,
+    id: String,
+    data: Vec<Annotation>,
+    revision: Option<String>,
+) -> Result<String> {
+    let active = session.active()?;
+    uuid::Uuid::parse_str(&id).map_err(error)?;
+    background(move || {
+        let paper: Paper = serde_yaml::from_str(
+            &ws::read(&active.root, &format!("literature/papers/{id}/paper.yaml"))?.text,
+        )
+        .map_err(error)?;
+        let mut ids = std::collections::HashSet::new();
+        if data.iter().any(|a| {
+            !ids.insert(&a.id)
+                || uuid::Uuid::parse_str(&a.id).is_err()
+                || a.paper_id != id
+                || a.checksum != paper.checksum
+                || a.page < 1
+                || !matches!(a.kind.as_str(), "highlight" | "quotation" | "bookmark")
+                || a.rectangles
+                    .iter()
+                    .flatten()
+                    .any(|n| !(0.0..=1.0).contains(n))
+        }) {
+            return Err("Invalid annotation or PDF version mismatch.".into());
+        }
+        let bytes = serde_json::to_string_pretty(&data).map_err(error)? + "\n";
+        if bytes.len() > 16 * 1024 * 1024 {
+            return Err("Annotation file exceeds 16 MiB.".into());
+        }
+        ws::write(
+            &active.root,
+            &format!("literature/papers/{id}/annotations.json"),
+            bytes.as_bytes(),
+            revision.as_deref(),
+        )
+    })
+    .await
+}
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Annotation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    color: Option<crate::reading::Color>,
+    id: String,
+    paper_id: String,
+    checksum: String,
+    page: u32,
+    kind: String,
+    text: String,
+    comment: String,
+    date: String,
+    rectangles: Vec<[f64; 4]>,
+}
+#[tauri::command]
+async fn export_bib(session: State<'_, Session>, revision: Option<String>) -> Result<String> {
+    let active = session.active()?;
+    background(move || {
+        let bib = ws::bibliography(&active.root)?;
+        ws::write(
+            &active.root,
+            "references.bib",
+            bib.as_bytes(),
+            revision.as_deref(),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn export_selected_bib(
+    app: AppHandle,
+    session: State<'_, Session>,
+    ids: Vec<String>,
+) -> Result<Option<String>> {
+    let active = session.active()?;
+    background(move || {
+        let bib = ws::bibliography_for_papers(&active.root, &ids)?;
+        let Some(file) = app.dialog().file()
+            .set_title("Export selected references")
+            .add_filter("BibTeX", &["bib"])
+            .set_file_name("references-selected.bib")
+            .set_directory(&active.root)
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        let path = file.into_path().map_err(error)?;
+        if !path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| extension.eq_ignore_ascii_case("bib")) {
+            return Err("Choose a filename ending in .bib.".into());
+        }
+        let parent = path.parent().ok_or("Invalid export destination.")?;
+        let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(error)?;
+        temp.write_all(bib.as_bytes()).map_err(error)?;
+        temp.persist(&path).map_err(error)?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    }).await
+}
+fn project_links(app: &AppHandle, active: &Active) -> Result<PathBuf> {
+    let key = ws::digest(active.root.as_os_str().as_encoded_bytes());
+    Ok(app
+        .path()
+        .app_local_data_dir()
+        .map_err(error)?
+        .join("project-links")
+        .join(key))
+}
+
+#[tauri::command]
+async fn list_diagrams(session: State<'_, Session>) -> Result<Vec<crate::diagrams::Summary>> {
+    let active = session.active()?;
+    background(move || crate::diagrams::list(&active.root)).await
+}
+
+#[tauri::command]
+async fn create_diagram(
+    session: State<'_, Session>,
+    title: String,
+    kind: crate::diagrams::Kind,
+) -> Result<String> {
+    let active = session.active()?;
+    background(move || crate::diagrams::create(&active.root, title, kind)).await
+}
+
+#[tauri::command]
+async fn read_diagram(session: State<'_, Session>, path: String) -> Result<Document> {
+    let active = session.active()?;
+    background(move || crate::diagrams::read(&active.root, &path)).await
+}
+
+#[tauri::command]
+async fn save_diagram(
+    session: State<'_, Session>,
+    path: String,
+    diagram: crate::diagrams::Diagram,
+    revision: String,
+) -> Result<String> {
+    let active = session.active()?;
+    background(move || crate::diagrams::save(&active.root, &path, &diagram, Some(&revision))).await
+}
+
+#[tauri::command]
+async fn export_diagram(
+    session: State<'_, Session>,
+    path: String,
+    bytes: Vec<u8>,
+) -> Result<String> {
+    let active = session.active()?;
+    background(move || crate::diagrams::export_png(&active.root, &path, &bytes)).await
+}
+
+#[tauri::command]
+async fn list_projects(session: State<'_, Session>) -> Result<Vec<crate::projects::Project>> {
+    let active = session.active()?;
+    background(move || crate::projects::list(&active.root)).await
+}
+
+#[tauri::command]
+async fn create_project(
+    app: AppHandle,
+    session: State<'_, Session>,
+    name: String,
+    mode: crate::projects::Mode,
+    remote: Option<String>,
+    date: String,
+) -> Result<Option<crate::projects::Project>> {
+    let active = session.active()?;
+    let local = project_links(&app, &active)?;
+    background(move || {
+        let linked = if mode == crate::projects::Mode::Linked {
+            let Some(folder) = app.dialog().file().blocking_pick_folder() else {
+                return Ok(None);
+            };
+            Some(folder.into_path().map_err(error)?)
+        } else {
+            None
+        };
+        crate::projects::create(
+            &active.root,
+            &local,
+            &name,
+            mode,
+            remote,
+            linked.as_deref(),
+            &date,
+        )
+        .map(Some)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn list_project_folder(
+    app: AppHandle,
+    session: State<'_, Session>,
+    folder: String,
+    relative: String,
+) -> Result<Vec<crate::projects::Child>> {
+    let active = session.active()?;
+    let local = project_links(&app, &active)?;
+    background(move || {
+        let root = crate::projects::source_root(&active.root, &local, &folder)?;
+        crate::projects::children(&root, &relative)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn reconnect_project(
+    app: AppHandle,
+    session: State<'_, Session>,
+    folder: String,
+) -> Result<bool> {
+    let active = session.active()?;
+    let local = project_links(&app, &active)?;
+    background(move || {
+        let linked =
+            if crate::projects::mode(&active.root, &folder)? == crate::projects::Mode::Linked {
+                let Some(path) = app.dialog().file().blocking_pick_folder() else {
+                    return Ok(false);
+                };
+                Some(path.into_path().map_err(error)?)
+            } else {
+                None
+            };
+        crate::projects::reconnect(&active.root, &local, &folder, linked.as_deref())?;
+        Ok(true)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn read_project_file(
+    app: AppHandle,
+    session: State<'_, Session>,
+    folder: String,
+    path: String,
+) -> Result<Document> {
+    let active = session.active()?;
+    let local = project_links(&app, &active)?;
+    background(move || {
+        let root = crate::projects::source_root(&active.root, &local, &folder)?;
+        ws::read(&root, &path)
+            .map_err(|cause| format!("Could not preview {path} as a text file: {cause}"))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn show_project_folder(
+    app: AppHandle,
+    session: State<'_, Session>,
+    folder: String,
+    relative: String,
+) -> Result<()> {
+    let active = session.active()?;
+    let local = project_links(&app, &active)?;
+    background(move || {
+        let root = crate::projects::source_root(&active.root, &local, &folder)?;
+        let path = crate::projects::directory(&root, &relative)?;
+        let mut command = std::process::Command::new("xdg-open");
+        if std::env::var_os("APPIMAGE").is_some() {
+            for key in [
+                "LD_LIBRARY_PATH",
+                "GTK_PATH",
+                "GTK_IM_MODULE_FILE",
+                "GIO_MODULE_DIR",
+            ] {
+                command.env_remove(key);
+            }
+        }
+        let output = command
+            .arg(path)
+            .output()
+            .map_err(|cause| format!("Could not open the file manager: {cause}"))?;
+        if !output.status.success() {
+            return Err(format!(
+                "Could not open the file manager: {}",
+                String::from_utf8_lossy(&output.stderr)
+            ));
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn list_tasks(session: State<'_, Session>) -> Result<Vec<crate::tasks::Task>> {
+    let active = session.active()?;
+    background(move || crate::tasks::list(&active.root)).await
+}
+
+#[tauri::command]
+async fn list_meetings(session: State<'_, Session>) -> Result<Vec<crate::tasks::Meeting>> {
+    let active = session.active()?;
+    background(move || crate::tasks::list_meetings(&active.root)).await
+}
+
+#[tauri::command]
+async fn set_task_status(
+    session: State<'_, Session>,
+    path: String,
+    status: String,
+    revision: String,
+) -> Result<()> {
+    let active = session.active()?;
+    background(move || crate::tasks::set_status(&active.root, &path, &status, &revision)).await
+}
+
+#[tauri::command]
+async fn search(session: State<'_, Session>, query: String, rebuild: bool) -> Result<Vec<Hit>> {
+    let active = session.active()?;
+    background(move || {
+        let mut guard = active.index.lock().map_err(error)?;
+        let generation = active.generation.load(Ordering::Relaxed);
+        if rebuild || guard.0 != Some(generation) {
+            guard.1.rebuild(&active.root)?;
+            guard.0 = Some(generation);
+        }
+        guard.1.search(&query)
+    })
+    .await
+}
+#[tauri::command]
+async fn git_action(
+    session: State<'_, Session>,
+    action: String,
+    argument: String,
+) -> Result<String> {
+    let active = session.active()?;
+    background(move || git::run(&active.root, &action, &argument)).await
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(Session::default())
+        .invoke_handler(tauri::generate_handler![
+            select_workspace,
+            recent_workspaces,
+            generation,
+            files,
+            read_file,
+            save_file,
+            list_papers,
+            import_paper,
+            attach_paper_pdf,
+            pick_bibtex,
+            bibliography_queries,
+            create_bibliography_query,
+            bibliography_runs,
+            preview_bibliography_run,
+            commit_bibliography_run,
+            paper_document,
+            save_paper,
+            lookup_doi,
+            import_image,
+            load_image,
+            pdf,
+            reading_preferences,
+            save_reading_preferences,
+            annotation_document,
+            save_annotations,
+            export_pdf,
+            export_bib,
+            export_selected_bib,
+            list_diagrams,
+            create_diagram,
+            read_diagram,
+            save_diagram,
+            export_diagram,
+            list_projects,
+            create_project,
+            list_project_folder,
+            reconnect_project,
+            read_project_file,
+            show_project_folder,
+            list_tasks,
+            list_meetings,
+            set_task_status,
+            search,
+            git_action
+        ])
+        .run(tauri::generate_context!())
+        .expect("Research Studio could not start");
+}
