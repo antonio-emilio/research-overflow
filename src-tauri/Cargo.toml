@@ -1,6 +1,6 @@
 [package]
 name = "research-studio"
-version = "0.1.11"
+version = "0.1.12"
 edition = "2021"
 description = "Local-first research management"
 
@@ -24,6 +24,8 @@ notify = { version = "8", optional = true }
 fs2 = "0.4"
 ureq = { version = "3", features = ["json"], optional = true }
 tar = { version = "0.4.46", default-features = false }
+zip = { version = "4.6", default-features = false, features = ["deflate"] }
+libc = "0.2"
 
 [build-dependencies]
 tauri-build = { version = "2", optional = true , features = [] }

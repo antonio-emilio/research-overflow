@@ -120,6 +120,24 @@ export function extract({ path, text, modified, error }: Change): RecordData[] {
       links:[...i.links.map(target=>({target,type:'references',origin:'metadata'})),...i.deps.map(d=>({target:d.target,type:'depends_on',origin:'metadata'})),...(i.parent?[{target:i.parent,type:'belongs_to',origin:'metadata'}]:[])]
     }))
   }
+  const manuscript = path.match(/^publications\/([^/]+)\/manuscript\/(.+\.tex)$/)
+  if (manuscript && text !== undefined) {
+    const owner = manuscript[1]
+    const source = text.replace(/(?<!\\)%[^\n]*/g, '')
+    const citations = new Set([...source.matchAll(/\\(?:cite\w*|parencite|textcite|autocite)(?:\[[^\]]*\])*\{([^}]+)\}/g)]
+      .flatMap(m=>m[1].split(',').map(k=>k.trim())).filter(Boolean))
+    const records: RecordData[] = [{
+      node:{id:path,title:manuscript[2],type:'manuscript-source',path,meta:{manuscript:owner},aliases:[],tags:[],description:source.slice(0,400)},
+      links:[{target:owner,type:'part_of',origin:'metadata'}, ...[...citations].map(target=>({target,type:'cites',origin:'metadata'}))]
+    }]
+    const types:Record<string,string>={fig:'figure',tab:'table',eq:'equation',alg:'algorithm',chap:'chapter',sec:'section'}
+    for(const match of source.matchAll(/\\label\{([^}]+)\}/g)){
+      const label=match[1],type=types[label.split(':')[0]]||'reference'
+      records.push({node:{id:owner+'#'+label,title:label,type,path,meta:{manuscript:owner},aliases:[],tags:[],description:manuscript[2]},
+        links:[{target:path,type:'part_of',origin:'metadata'}]})
+    }
+    return records
+  }
   const name = path.split('/').at(-1)!
   const project = path.match(/^projects\/([^/]+)\/files\/(.+)/)
   const base = { path, modified: new Date(modified * 1000).toISOString().slice(0, 10) }

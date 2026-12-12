@@ -46,6 +46,8 @@ with tempfile.TemporaryDirectory(prefix='studio-scroll-native-') as tmp:
     recents = root/'data'/'org.researchstudio.desktop'/'recents.json'
     recents.parent.mkdir(parents=True)
     recents.write_text(json.dumps([{'root': str(workspace), 'name': 'Scroll test'}]))
+    if os.getenv('RS_TEST_LATEX'):
+        (recents.parent/'tex-root').write_text(os.getenv('RS_TEX','/usr'))
     env = dict(os.environ, XDG_DATA_HOME=str(root/'data'), XDG_CONFIG_HOME=str(root/'config'),
         XDG_CACHE_HOME=str(root/'cache'), TAURI_WEBVIEW_AUTOMATION='true',
         APPIMAGE_EXTRACT_AND_RUN='1', WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS='1')
@@ -119,6 +121,9 @@ with tempfile.TemporaryDirectory(prefix='studio-scroll-native-') as tmp:
                 return text_in('.pane:not([hidden])',label)
             def module(name):
                 click('.activity-bar button[title="'+name+'"]')
+            if os.getenv('RS_TEST_LATEX'):
+                exec(Path(__file__).with_name('latex-desktop.py').read_text())
+                assert article.exists()
             module('Research Roadmap')
             wait(lambda:shown('Create roadmap'))
             field('input[name=title]','Doctoral research','input')
@@ -165,6 +170,10 @@ with tempfile.TemporaryDirectory(prefix='studio-scroll-native-') as tmp:
             wait(lambda:shown('Schedule variance'))
             js("document.querySelector('[title=\"Final review\"]').click()")
             js("window.confirm=()=>true")
+            if os.getenv('RS_TEST_LATEX'):
+                field('input[placeholder^="Find tasks"]','Local paper','input')
+                wait(lambda:shown('+ Local paper'))
+                js("Array.from(document.querySelectorAll('.plan-inspector button')).find(b=>b.innerText.includes('+ Local paper')).click()")
             field('input[list=plan-status]','Completed','input')
             button('Save item')
             wait(lambda:shown('Enable Git for snapshots'))
@@ -177,6 +186,9 @@ with tempfile.TemporaryDirectory(prefix='studio-scroll-native-') as tmp:
             first=invoke('research_history',request={'action':'catalog'})[0]
             assert 'Final review' in first['title']
             print('Plan, baseline, milestone and tag passed',flush=True)
+            if os.getenv('RS_TEST_LATEX'):
+                assert metadata.parent.name in first['links']
+                article.write_text(article.read_text()+'\n% subsequent changes\n')
             note('experiments/second.md','second','Second experiment','experiment','result')
             module('Research Roadmap')
             wait(lambda:shown('Baseline'))
@@ -205,11 +217,17 @@ with tempfile.TemporaryDirectory(prefix='studio-scroll-native-') as tmp:
             wait(lambda:js("return !!document.querySelector('.pane:not([hidden]) .kg-canvas canvas')"))
             button('Literature')
             button(str(pdf.relative_to(workspace)))
-            wait(lambda:js("return !!document.querySelector('.page-layers canvas') && !!document.querySelector('[data-mark=past]')"))
+            wait(lambda:js("return !!document.querySelector('.pane:not([hidden]) .page-layers canvas') && !!document.querySelector('[data-mark=past]')"))
             assert shown('Original verified')
             assert not shown('Export flattened PDF')
             print('Historical PDF and highlight passed',flush=True)
             button('Files')
+            if os.getenv('RS_TEST_LATEX'):
+                button(str(article.relative_to(workspace)))
+                wait(lambda:shown('Additional result'))
+                assert not shown('subsequent changes')
+                assert 'subsequent changes' in article.read_text()
+                print('Historical submission source and milestone association passed',flush=True)
             button('knowledge/method.md')
             wait(lambda:shown('transform'))
             assert not shown('Uncommitted changes')

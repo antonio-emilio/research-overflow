@@ -84,3 +84,18 @@ test('large synthetic workspace', { skip: !process.env.GRAPH_BENCH }, () => {
     indexMs: indexed - extracted,
   })
 })
+test('manuscript citations and equation labels are scoped to the publication', () => {
+  const path = 'publications/manuscript-1/manuscript/main.tex'
+  const records = [
+    ...doc(
+      'publications/manuscript-1/manuscript.json',
+      JSON.stringify({ id: 'manuscript-1', type: 'manuscript', title: 'Local study' }),
+    ),
+    ...doc(path, '\\cite{key}\n\\label{eq:1}\n%\\cite{skipped}'),
+    ...doc('literature/papers/art/paper.yaml', 'id: art\ntitle: Article\ncitation_key: key'),
+  ]
+  const index = build(records, empty)
+  assert.equal(index.nodes.get('manuscript-1#eq:1').type, 'equation')
+  assert.equal(index.edges.find((e) => e.type === 'cites').target, 'art')
+  assert.equal(index.edges.filter((e) => e.type === 'cites').length, 1)
+})

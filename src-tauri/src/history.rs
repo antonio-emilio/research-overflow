@@ -266,6 +266,8 @@ pub fn tree(root: &Path, hash: &str, metadata: bool) -> Result<Vec<Entry>> {
                 || path.ends_with("annotations.json")
                 || path.ends_with(".diagram.json")
                 || path == "knowledge/graph.json"
+                || path.ends_with("/manuscript.json")
+                || (path.starts_with("publications/") && path.contains("/manuscript/") && path.ends_with(".tex"))
                 || path.ends_with("/plan.json"))
         {
             if entry.size > 16 * 1024 * 1024 {

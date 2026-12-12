@@ -65,6 +65,8 @@ pub fn scan(root: &Path, local: &Path, mut known: HashMap<String, String>) -> Re
             && (lower.ends_with(".md")
                 || lower.ends_with(".diagram.json")
                 || lower.ends_with("/plan.json")
+                || lower.ends_with("/manuscript.json")
+                || (path.starts_with("publications/") && path.contains("/manuscript/") && lower.ends_with(".tex"))
                 || lower.ends_with("/project.yaml")
                 || lower.ends_with("/paper.yaml")
                 || lower.ends_with("/annotations.json"));

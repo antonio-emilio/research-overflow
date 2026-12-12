@@ -4,7 +4,7 @@ import { useGraph } from './graph/useGraph'
 import type { Entity } from './graph/model'
 import type {Snapshot} from './planning/model'
 import type {Request as PlanningRequest} from './planning/io'
-import { ChartGantt, Camera, Share2, Activity, ArrowUpRight, BookOpen, Braces, CalendarDays, ChevronRight, CircleCheck, ClipboardList, FileText, FlaskConical, Folder, FolderOpen, GitBranch, LayoutDashboard, Library, Menu, Network, PanelLeft, Pin, Plus, Quote, Search, Settings, X } from 'lucide-react'
+import { PenLine, ChartGantt, Camera, Share2, Activity, ArrowUpRight, BookOpen, Braces, CalendarDays, ChevronRight, CircleCheck, ClipboardList, FileText, FlaskConical, Folder, FolderOpen, GitBranch, LayoutDashboard, Library, Menu, Network, PanelLeft, Pin, Plus, Quote, Search, Settings, X } from 'lucide-react'
 import { call, filename, localDay, paperPath, paperStatuses, type Bibliography, type Document, type Entry, type Hit, type Opened, type Paper, type Retrieved } from './api'
 import { modeLabel, ProjectBrowser, type Mode, type Project } from './Projects'
 import { BibtexLibrary } from './BibtexLibrary'
@@ -13,6 +13,7 @@ import type { DiagramKind } from './Diagram'
 import { colorKeys, colorLabel, emptyReading, palette, updatePaper, updateReading, type HighlightColor, type ReadingPreferences } from './reading'
 import './style.css'
 
+const Latex = lazy(()=>import('./latex/Studio'))
 const Roadmap = lazy(()=>import('./planning/Roadmap'))
 const Snapshots = lazy(()=>import('./planning/Snapshots'))
 const History = lazy(()=>import('./planning/History'))
@@ -23,13 +24,13 @@ const Reader = lazy(() => import('./Reader').then(module => ({ default: module.R
 
 const modules = [
   ['Dashboard', LayoutDashboard, ''], ['Literature', Library, 'literature/'], ['Citations', Quote, ''],
-  ['Research Roadmap', ChartGantt, ''], ['Research Snapshots', Camera, ''],
+  ['LaTeX Studio', PenLine, ''], ['Research Roadmap', ChartGantt, ''], ['Research Snapshots', Camera, ''],
   ['Knowledge Graph', Share2, ''], ['Knowledge', BookOpen, 'knowledge/'], ['Journal', CalendarDays, 'journal/'], ['Code & Projects', Braces, ''],
   ['Experiments', FlaskConical, 'experiments/'], ['Tasks', ClipboardList, 'tasks/'], ['Publications', FileText, 'publications/'],
   ['Search', Search, ''], ['Source Control', GitBranch, ''], ['Settings', Settings, ''], ['Diagrams', Network, 'diagrams/'],
 ] as const
 type Module = typeof modules[number][0]
-type Tab = { key: string; title: string; path?: string; id?: string; pinned?: boolean; projectFolder?: string; snapshot?: Snapshot; compare?:string; kind: 'roadmap' | 'snapshots' | 'history' | 'graph' | 'file' | 'paper' | 'metadata' | 'diagram' }
+type Tab = { key: string; title: string; path?: string; id?: string; pinned?: boolean; projectFolder?: string; snapshot?: Snapshot; compare?:string; kind: 'latex' | 'roadmap' | 'snapshots' | 'history' | 'graph' | 'file' | 'paper' | 'metadata' | 'diagram' }
 type DiagramSummary = { path: string; title: string; kind: DiagramKind | null }
 type Task = { path: string; title: string; status: string; priority: string; due: string | null; kind: string; revision: string }
 type Meeting = { path: string; title: string; date: string | null }
@@ -114,7 +115,7 @@ function App() {
   const [snapshots,setSnapshots]=useState<Snapshot[]>([])
   const [graphRequest,setGraphRequest]=useState<{id:string;action:string;passage?:string}>({id:'',action:''})
   const [jump,setJump]=useState<{id:string;parent:string;page:number}>()
-  const graph=useGraph(opened?.root,generation,!!opened && (tabs.some(t=>['graph','roadmap','snapshots','paper'].includes(t.kind)||t.path?.endsWith('.md'))||module==='Knowledge Graph'),report,snapshots)
+  const graph=useGraph(opened?.root,generation,!!opened && (tabs.some(t=>['latex','graph','roadmap','snapshots','paper'].includes(t.kind)||t.path?.endsWith('.md'))||module==='Knowledge Graph'),report,snapshots)
   const graphNodes=graph.snapshot?.index.nodes
   const unsaved = Object.values(dirty).some(Boolean)
 
@@ -217,7 +218,13 @@ function App() {
       setSplit('none');setSecond('');openTab(graphTab)
     }
   }
+  function openLatex(id='',title='LaTeX Studio',path?:string){
+    setModule('LaTeX Studio')
+    setSplit('none');setSecond('')
+    openTab({key:'latex:'+id,id,title,kind:'latex',path})
+  }
   function openGraphNode(n:Entity){
+    if(n.path.endsWith('/manuscript.json')){openLatex(n.id,n.title);return}
     if(n.path.startsWith('roadmaps/')&&n.path.endsWith('/plan.json')){openPlan(n.id);return}
     if(n.type==='research-snapshot'){snapshot({id:n.id});return}
     const paper=papers.find(p=>p.id===(n.parent||n.id))
@@ -245,6 +252,7 @@ function App() {
     openTab({key:'snapshots',title:'Research Snapshots',kind:'snapshots'})
   }
   function selectModule(next: Module) {
+    if(next==='LaTeX Studio'){openLatex();return}
     if(next==='Research Roadmap'){openPlan();return}
     if(next==='Research Snapshots'){snapshot();return}
     if(next==='Knowledge Graph'){setModule(next);showGraph('global','');return}
@@ -261,6 +269,8 @@ function App() {
     setDialog(null)
   }
   function openFile(path: string) {
+    const manuscript=path.match(/^publications\/([a-f0-9-]{36})\/(?:manuscript\/(.+)|manuscript\.json)$/)
+    if(manuscript){openLatex(manuscript[1],filename(path),manuscript[2]);return}
     if (path.startsWith('diagrams/') && path.endsWith('.diagram.json')) {
       const title = diagrams.find(diagram => diagram.path === path)?.title ?? filename(path).replace(/-[0-9a-f]{12}\.diagram\.json$/, '').replaceAll('-', ' ')
       openTab({ key: path, title, path, kind: 'diagram' })
@@ -452,6 +462,7 @@ function App() {
     function keyboard(event: KeyboardEvent) {
       if (!opened || !(event.ctrlKey || event.metaKey)) return
       const key = event.key.toLowerCase()
+      if(event.defaultPrevented)return
       if (!['p', 's', 'w', 'tab', 'b'].includes(key) && !(key === 'f' && event.shiftKey)) return
       event.preventDefault()
       if (key === 'p') { setFilter(''); setDialog(event.shiftKey ? 'commands' : 'quick') }
@@ -639,6 +650,7 @@ function App() {
     if(tab.kind==='graph')return graph.snapshot?<Graph {...graph.snapshot} request={graphRequest} save={graph.save} rebuild={graph.rebuild} open={openGraphNode} report={report}/>:<p className="empty">Indexing research files…</p>
     const paper = papers.find(item => item.id === tab.id)
     const markDirty = (value: boolean) => setDirty(current => current[tab.key] === value ? current : { ...current, [tab.key]: value })
+    if(tab.kind==='latex')return <Latex id={tab.id||''} initial={tab.path} dark={dark} report={report} entries={entries} papers={papers} nodes={graphNodes} openProject={openLatex} open={id=>{const node=graphNodes?.get(id);if(node)openGraphNode(node);else{const paper=papers.find(p=>p.id===id);if(paper)openPaper(paper);else openFile(id)}}} markDirty={markDirty} saveRequest={saveRequests[tab.key]??0} git={()=>selectModule('Source Control')} snapshot={snapshot} roadmap={openPlan}/>
     if (tab.kind === 'diagram' && tab.path) return <DiagramEditor path={tab.path} onDirty={markDirty}
       saveRequest={saveRequests[tab.key] ?? 0} report={report} />
     if (tab.kind === 'metadata' && tab.id) return <Metadata attachPdf={attachPaper} attaching={working} folders={libraryFolders} id={tab.id} generation={generation} report={report} onSaved={refresh} onDirty={markDirty} saveRequest={saveRequests[tab.key] ?? 0} />
@@ -670,7 +682,7 @@ function App() {
       <nav className="activity-bar" aria-label="Modules">
         {modules.map(([label, Icon]) => <button key={label} title={label} aria-label={label} aria-current={module === label ? 'page' : undefined} onClick={() => selectModule(label)}><Icon /></button>)}
       </nav>
-      {sidebar && !['Knowledge Graph','Research Roadmap','Research Snapshots'].includes(module) && <aside className="sidebar">
+      {sidebar && !['LaTeX Studio','Knowledge Graph','Research Roadmap','Research Snapshots'].includes(module) && <aside className="sidebar">
         <div className="side-heading"><span>{module === 'Dashboard' ? 'Workspace' : module}</span><button title="Hide sidebar" onClick={() => setSidebar(false)}><PanelLeft /></button></div>
         <div className="side-name"><Folder /> {opened.workspace.name}</div>
         {module === 'Literature' ? <>
@@ -732,7 +744,7 @@ function App() {
           {split !== 'none' && <select aria-label="Second document" value={second} onChange={event => setSecond(event.target.value)}>{tabs.filter(tab => tab.key !== active).map(tab => <option key={tab.key} value={tab.key}>{tab.title}</option>)}</select>}
         </div>}
         {!active && <div className="module-page">
-          {module==='Research Roadmap'||module==='Research Snapshots'?<button onClick={()=>selectModule(module)}>Open {module}</button>:module === 'Knowledge Graph' ? <button onClick={()=>showGraph('global','')}>Open Knowledge Graph</button> : module === 'Dashboard' ? dashboard
+          {module==='LaTeX Studio'||module==='Research Roadmap'||module==='Research Snapshots'?<button onClick={()=>selectModule(module)}>Open {module}</button>:module === 'Knowledge Graph' ? <button onClick={()=>showGraph('global','')}>Open Knowledge Graph</button> : module === 'Dashboard' ? dashboard
             : module === 'Source Control' ? <GitPanel snapshot={()=>snapshot()} report={report} unsaved={unsaved} generation={generation} />
             : module === 'Search' ? <SearchPanel openFile={openFile} report={report} />
             : module === 'Literature' && bibtexOpen ? <BibtexLibrary back={() => setBibtexOpen(false)} refresh={refresh} openPaper={id => {

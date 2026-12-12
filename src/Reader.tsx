@@ -13,7 +13,7 @@ type Mark = {
   text: string; comment: string; date: string; rectangles: [number, number, number, number][]
   color?: HighlightColor
 }
-type Props = { historical?:{hash:string;annotations:string}; connections:(id:string)=>number; jump?:{id:string;page:number}; graph:(id:string,action:string,passage?:string)=>void; path: string; paper?: Paper; onPage?: (page: number) => void; report: (message: unknown) => void
+type Props = { compiled?:{id:string;token:string;point?:{page:number,x:number,y:number};reverse:(page:number,x:number,y:number)=>void}; historical?:{hash:string;annotations:string}; connections:(id:string)=>number; jump?:{id:string;page:number}; graph:(id:string,action:string,passage?:string)=>void; path: string; paper?: Paper; onPage?: (page: number) => void; report: (message: unknown) => void
   preferences?: ReadingPreferences; editColors?: () => void; onNotesDirty?: (dirty: boolean) => void; saveRequest?: number }
 type PageFrame = {
   key: string
@@ -34,12 +34,12 @@ function rotateRectangle(rect: Mark['rectangles'][number], turns: number): Mark[
   }
 }
 
-export function Reader({ historical,connections,jump, graph, path, paper, onPage, report, preferences = emptyReading, editColors, onNotesDirty, saveRequest }: Props) {
+export function Reader({ compiled,historical,connections,jump, graph, path, paper, onPage, report, preferences = emptyReading, editColors, onNotesDirty, saveRequest }: Props) {
   const [source, setSource] = useState<{ bytes: Uint8Array; checksum: string; pdf: PDFDocumentProxy }>()
   const [page, setPage] = useState(paper?.page ?? 1)
   const [zoom, setZoom] = useState(1)
   const [turns, setTurns] = useState(0)
-  const [fit, setFit] = useState<'width' | 'page' | null>(null)
+  const [fit, setFit] = useState<'width' | 'page' | null>(compiled?'width':null)
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 })
   const [frame, setFrame] = useState<PageFrame>()
   const [pageError, setPageError] = useState('')
@@ -85,7 +85,7 @@ export function Reader({ historical,connections,jump, graph, path, paper, onPage
     let cancelled = false
     let loading: ReturnType<typeof getDocument> | undefined
     async function load() {
-      const bytes = new Uint8Array(await call<ArrayBuffer>(historical?'historical_blob':'pdf', { path, hash:historical?.hash }))
+      const bytes = new Uint8Array(compiled?await call<ArrayBuffer>('latex_binary',{id:compiled.id,token:compiled.token}):await call<ArrayBuffer>(historical?'historical_blob':'pdf', { path, hash:historical?.hash }))
       if (cancelled) return
       const hash = await crypto.subtle.digest('SHA-256', bytes)
       const checksum = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
@@ -105,7 +105,7 @@ export function Reader({ historical,connections,jump, graph, path, paper, onPage
     }
     void load().catch(error => { if (!cancelled) report(error) })
     return () => { cancelled = true; activeSearch.current++; void loading?.destroy() }
-  }, [path, report,historical?.hash])
+  }, [path, report,historical?.hash,compiled?.token])
 
   useEffect(() => {
     if (!paper) return
@@ -136,6 +136,7 @@ export function Reader({ historical,connections,jump, graph, path, paper, onPage
         : zoom
       const viewport = pdfPage.getViewport({ scale, rotation })
       const canvas = document.createElement('canvas')
+      canvas.dataset.scale=String(scale)
       const pixelRatio = Math.min(2, window.devicePixelRatio || 1)
       canvas.width = Math.ceil(viewport.width * pixelRatio)
       canvas.height = Math.ceil(viewport.height * pixelRatio)
@@ -180,6 +181,9 @@ export function Reader({ historical,connections,jump, graph, path, paper, onPage
     sheet.current?.querySelector<HTMLElement>(`[data-mark="${CSS.escape(selectedMark)}"]`)?.scrollIntoView({ block: 'center', inline: 'center' })
   }, [selectedMark, page, marks, visibleFrame])
 
+  const cursor=useRef<HTMLSpanElement>(null)
+  useEffect(()=>{if(compiled?.point){setTurns(0);navigate(compiled.point.page)}},[compiled?.point])
+  useEffect(()=>{if(compiled?.point?.page===page&&visibleFrame)cursor.current?.scrollIntoView({block:'center',inline:'center'})},[visibleFrame,compiled?.point,page])
   function navigate(next: number) {
     if (next < 1 || next > (source?.pdf.numPages ?? 0)) return
     currentPage.current = next
@@ -318,7 +322,13 @@ export function Reader({ historical,connections,jump, graph, path, paper, onPage
         {paper && verified && <p className="verification"><ShieldCheck /> Original verified</p>}
         {pageError && <p role="alert">Could not render page {page}. {pageError}</p>}
         {!visibleFrame && !pageError && <p role="status">{source ? `Rendering page ${page}…` : 'Loading PDF…'}</p>}
-        {visibleFrame && <div className="sheet" ref={sheet} style={{ width: visibleFrame.width, height: visibleFrame.height }}>
+        {visibleFrame && <div className="sheet" onDoubleClick={e=>{
+          if(!compiled)return
+          if(turns){report('Reset rotation for SyncTeX');return}
+          const box=e.currentTarget.getBoundingClientRect(), scale=Number(visibleFrame.canvas.dataset.scale)
+          compiled.reverse(page,(e.clientX-box.left)/scale,(e.clientY-box.top)/scale)
+        }} ref={sheet} style={{ width: visibleFrame.width, height: visibleFrame.height }}>
+          {compiled?.point?.page===page&&!turns&&<span ref={cursor} className="lt-position" style={{left:compiled.point.x*Number(visibleFrame.canvas.dataset.scale),top:compiled.point.y*Number(visibleFrame.canvas.dataset.scale)}}/>}
           <div className="mark-layer">{marks.filter(mark => mark.page === page && mark.checksum === source?.checksum).flatMap(mark =>
             mark.rectangles.map((rect, i) => {
               const [x1,y1,x2,y2] = rotateRectangle(rect, turns)

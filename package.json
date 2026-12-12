@@ -1,6 +1,6 @@
 {
   "name": "research-studio",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,13 +8,14 @@
     "ui:dev": "vite",
     "ui:build": "tsc --noEmit && vite build",
     "build": "tauri build",
-    "test": "node --test tests/pdf-text-layer.test.mjs tests/graph.test.mjs tests/planning.test.mjs && cargo test --manifest-path src-tauri/Cargo.toml --no-default-features",
+    "test": "node --test tests/pdf-text-layer.test.mjs tests/graph.test.mjs tests/planning.test.mjs tests/latex.test.mjs && cargo test --manifest-path src-tauri/Cargo.toml --no-default-features",
     "preui:dev": "node scripts/prepare-pdf-assets.mjs",
     "preui:build": "node scripts/prepare-pdf-assets.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/lang-markdown": "^6.3.0",
+    "@codemirror/legacy-modes": "^6.5.5",
     "@tauri-apps/api": "^2.0.0",
     "@types/d3-force": "^3.0.10",
     "@uiw/react-codemirror": "^4.23.0",

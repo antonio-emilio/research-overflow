@@ -908,7 +908,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             select_workspace,
             graph_scan, graph_save, graph_export, graph_revision,
-            plan_write, research_history, historical_blob,
+            plan_write, research_history, historical_blob, latex_action, latex_binary,
             recent_workspaces,
             generation,
             files,
@@ -1221,4 +1221,89 @@ async fn historical_blob(
         crate::history::blob(&active.root, &hash, &path).map(tauri::ipc::Response::new)
     })
     .await
+}
+
+#[tauri::command]
+async fn latex_binary(
+    session: State<'_, Session>,
+    id: String,
+    token: Option<String>,
+    file: Option<String>,
+) -> Result<tauri::ipc::Response> {
+    let root = session.active()?.root;
+    background(move || {
+        let bytes = match token {
+            Some(t) => crate::latex::pdf(&root, &id, &t)?,
+            None => crate::latex::picture(&root, &id, &file.ok_or("Choose an image")?)?,
+        };
+        Ok(tauri::ipc::Response::new(bytes))
+    })
+    .await
+}
+#[tauri::command]
+async fn latex_action(
+    session: State<'_, Session>,
+    app: AppHandle,
+    request: serde_json::Value,
+) -> Result<serde_json::Value> {
+    use crate::latex as l;
+    use serde_json::{json, Value};
+    let root = session.active()?.root;
+    background(move||{
+ let arg=|k:&str|request[k].as_str().unwrap_or("");
+ let (action,id,file,token)=(arg("action"),arg("id"),arg("file"),arg("token"));
+ let settings=app.path().app_local_data_dir().map_err(error)?.join("tex-root");
+ let runtime=std::fs::read_to_string(&settings).map(PathBuf::from).unwrap_or_else(|_|PathBuf::from("/usr"));
+ match action{
+ "setup"|"system"=>{
+ let path=if action=="system"{PathBuf::from("/usr")}else{
+ let Some(dir)=app.dialog().file().blocking_pick_folder() else{return Ok(Value::Null)};
+ let dir=dir.into_path().map_err(error)?.canonicalize().map_err(error)?;
+ if dir.starts_with(&root)||!["pdflatex","xelatex","lualatex"].iter().any(|n|dir.join("bin").join(n).is_file()){return Err("Select a trusted TeX installation outside this workspace with a bin/ directory".into())}
+ if !app.dialog().message(format!("Use {} as your trusted compiler installation? Executables in bin/ will run inside Bubblewrap. Never select downloaded project sources.",dir.display())).buttons(MessageDialogButtons::OkCancel).blocking_show(){return Ok(Value::Null)}
+ dir};
+ std::fs::write(settings,path.to_str().ok_or("Invalid runtime path")?).map_err(error)?;
+ l::detect(&path)
+ }
+ "detect"=>l::detect(&runtime),
+ "create"|"folder"|"import"=>{
+ let selected=if action=="create"{None}else{
+ let picker=app.dialog().file();
+ let Some(p)=(if action=="folder"{picker.blocking_pick_folder()}else{picker.add_filter("LaTeX",&["zip","tex"]).blocking_pick_file()}) else{return Ok(Value::Null)};
+ Some(p.into_path().map_err(error)?)
+ };
+ Ok(json!(l::create(&root,arg("title"),arg("kind"),arg("initial"),selected.as_deref())?))
+ }
+ "template"=>{
+ if file.is_empty()||!file.chars().all(|c|c.is_alphanumeric()||" -_".contains(c)){return Err("Use letters, numbers, spaces, - or _".into())}
+ Ok(json!(ws::write(&root,&format!("templates/latex/{file}.tex"),arg("text").as_bytes(),None)?))
+ }
+ "inspect"=>l::inspect(&root,id),
+ "read"=>Ok(json!(l::read(&root,id,file)?)),
+ "save"=>Ok(json!(l::save(&root,id,file,arg("text"),request["revision"].as_str())?)),
+ "asset"|"experiment"=>{
+ let p=if action=="experiment"{
+ if !["experiments/","datasets/","results/","assets/","figures/"].iter().any(|prefix|file.starts_with(prefix)){return Err("Choose a research asset".into())}
+ ws::resolve(&root,file)?
+ }else{
+ let Some(p)=app.dialog().file().blocking_pick_file() else{return Ok(Value::Null)};p.into_path().map_err(error)?
+ };
+ Ok(json!(l::asset(&root,id,&p,arg("dest"))?))
+ }
+ "bib"=>Ok(json!(ws::bibliography_for_papers(&root,&serde_json::from_value::<Vec<String>>(request["ids"].clone()).map_err(error)?)?)),
+ "compile"=>l::compile(&root,id,&runtime,&request),
+ "cancel"=>{l::cancel();Ok(Value::Null)}
+ "sync"=>Ok(json!(l::sync(&root,id,token,&request)?)),
+ "preserve"=>Ok(json!(l::preserve(&root,id,token)?)),
+ "export"=>{
+ let profile=arg("profile");
+ let ext=if profile=="pdf"{"pdf"}else{"zip"};
+ let Some(p)=app.dialog().file().set_file_name(format!("manuscript-{profile}.{ext}")).add_filter("Manuscript",&[ext]).blocking_save_file() else{return Ok(Value::Null)};
+ let p=p.into_path().map_err(error)?;
+ if !p.extension().is_some_and(|s|s==ext){return Err(format!("Use a .{ext} filename"))}
+ l::export(&root,id,token,profile,&p)?;Ok(json!(p))
+ }
+ _=>Err("Unknown manuscript operation".into())
+ }
+ }).await
 }

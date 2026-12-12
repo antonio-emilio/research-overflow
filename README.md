@@ -21,3 +21,7 @@ Open the graph from the activity bar or the menu above an open document. See [Kn
 ## Research Roadmap and Research Snapshots
 
 Open **Research Roadmap** to plan a study and **Research Snapshots** to preserve a committed milestone or explore its history. See [Planning and historical research](PLANNING.md) for the workflow, file formats, safety boundaries and remaining limitations.
+
+## LaTeX Studio
+
+Open **LaTeX Studio** to create a paper or import an Overleaf archive. See [LaTeX Studio](LATEX.md) for installation, isolated compilation, editing, submission and limitations.
