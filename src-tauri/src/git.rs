@@ -1,14 +1,14 @@
 use crate::workspace::{self, error, resolve, Result};
 use std::{path::Path, process::Command};
 
-fn cli(root: &Path, args: &[&str]) -> Result<String> {
+pub(crate) fn command(root: &Path) -> Command {
     let mut command = Command::new("git");
     for (key, _) in std::env::vars_os() {
         if key.to_string_lossy().starts_with("GIT_") && key != "GIT_SSH_AUTH_SOCK" {
             command.env_remove(key);
         }
     }
-    let output = command
+    command
         .current_dir(root)
         .args([
             "-c",
@@ -20,8 +20,12 @@ fn cli(root: &Path, args: &[&str]) -> Result<String> {
             "-c",
             "protocol.ext.allow=never",
         ])
-        .args(args)
-        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_TERMINAL_PROMPT", "0");
+    command
+}
+
+pub(crate) fn cli(root: &Path, args: &[&str]) -> Result<String> {
+    let output = command(root).args(args)
         .output()
         .map_err(|cause| {
             if cause.kind() == std::io::ErrorKind::NotFound {
@@ -92,7 +96,7 @@ pub fn clone_workspace(
     Ok(destination)
 }
 
-fn upstream(root: &Path) -> Result<(String, String)> {
+pub(crate) fn upstream(root: &Path) -> Result<(String, String)> {
     let branch = cli(root, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
     let branch = branch.trim_end();
     let remote = cli(
@@ -271,5 +275,27 @@ pub fn run(root: &Path, action: &str, argument: &str) -> Result<String> {
             cli(root, &["rev-parse", "HEAD"])
         }
         _ => Err("Unsupported Git operation.".into()),
+    }
+}
+
+pub fn revision_text(root: &Path, hash: &str, file: Option<&str>) -> Result<String> {
+    if !(7..=40).contains(&hash.len()) || !hash.bytes().all(|value| value.is_ascii_hexdigit()) {
+        return Err("Enter a Git commit hash.".into());
+    }
+    if !root.join(".git").exists() {
+        return Err("Repository unavailable at this location.".into());
+    }
+    let commit = cli(root, &["rev-parse", "--verify", &format!("{hash}^{{commit}}")])?;
+    let commit = commit.trim();
+    if let Some(path) = file {
+        resolve(root, path)?;
+        let object = format!("{commit}:{path}");
+        let size = cli(root, &["cat-file", "-s", &object])?;
+        if size.trim().parse::<usize>().map_err(error)? > 1024 * 1024 {
+            return Err("Source preview exceeds 1 MiB.".into());
+        }
+        cli(root, &["cat-file", "blob", &object])
+    } else {
+        cli(root, &["log", "-1", "--format=%H%n%as%n%s", commit])
     }
 }

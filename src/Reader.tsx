@@ -13,7 +13,7 @@ type Mark = {
   text: string; comment: string; date: string; rectangles: [number, number, number, number][]
   color?: HighlightColor
 }
-type Props = { path: string; paper?: Paper; onPage?: (page: number) => void; report: (message: unknown) => void
+type Props = { historical?:{hash:string;annotations:string}; connections:(id:string)=>number; jump?:{id:string;page:number}; graph:(id:string,action:string,passage?:string)=>void; path: string; paper?: Paper; onPage?: (page: number) => void; report: (message: unknown) => void
   preferences?: ReadingPreferences; editColors?: () => void; onNotesDirty?: (dirty: boolean) => void; saveRequest?: number }
 type PageFrame = {
   key: string
@@ -34,7 +34,7 @@ function rotateRectangle(rect: Mark['rectangles'][number], turns: number): Mark[
   }
 }
 
-export function Reader({ path, paper, onPage, report, preferences = emptyReading, editColors, onNotesDirty, saveRequest }: Props) {
+export function Reader({ historical,connections,jump, graph, path, paper, onPage, report, preferences = emptyReading, editColors, onNotesDirty, saveRequest }: Props) {
   const [source, setSource] = useState<{ bytes: Uint8Array; checksum: string; pdf: PDFDocumentProxy }>()
   const [page, setPage] = useState(paper?.page ?? 1)
   const [zoom, setZoom] = useState(1)
@@ -43,6 +43,7 @@ export function Reader({ path, paper, onPage, report, preferences = emptyReading
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 })
   const [frame, setFrame] = useState<PageFrame>()
   const [pageError, setPageError] = useState('')
+  const [deletedMark, setDeletedMark] = useState<Mark>()
   const [marks, setMarks] = useState<Mark[]>([])
   const [revision, setRevision] = useState<string>()
   const [ready, setReady] = useState(false)
@@ -84,7 +85,7 @@ export function Reader({ path, paper, onPage, report, preferences = emptyReading
     let cancelled = false
     let loading: ReturnType<typeof getDocument> | undefined
     async function load() {
-      const bytes = new Uint8Array(await call<ArrayBuffer>('pdf', { path }))
+      const bytes = new Uint8Array(await call<ArrayBuffer>(historical?'historical_blob':'pdf', { path, hash:historical?.hash }))
       if (cancelled) return
       const hash = await crypto.subtle.digest('SHA-256', bytes)
       const checksum = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
@@ -104,11 +105,12 @@ export function Reader({ path, paper, onPage, report, preferences = emptyReading
     }
     void load().catch(error => { if (!cancelled) report(error) })
     return () => { cancelled = true; activeSearch.current++; void loading?.destroy() }
-  }, [path, report])
+  }, [path, report,historical?.hash])
 
   useEffect(() => {
     if (!paper) return
     let cancelled = false
+    if(historical){try{setMarks(JSON.parse(historical.annotations));setReady(true)}catch(error){report(error)}return}
     call<Document | null>('annotation_document', { id: paper.id }).then(doc => {
       if (cancelled) return
       setMarks(doc ? JSON.parse(doc.text) as Mark[] : [])
@@ -185,6 +187,12 @@ export function Reader({ path, paper, onPage, report, preferences = emptyReading
     if (onPage) pageWrite.current = pageWrite.current.then(() => onPage(next)).catch(report)
   }
 
+  useEffect(()=>{
+    if(!jump||!source)return
+    navigate(jump.page)
+    setSelectedMark(jump.id)
+    setPanel(true);setPanelTab('annotations');setColorFilter('')
+  },[jump,source])
   async function find() {
     const term = query.trim().toLowerCase()
     if (!source || !term) return
@@ -205,10 +213,13 @@ export function Reader({ path, paper, onPage, report, preferences = emptyReading
   }
 
   async function store(next: Mark[]) {
-    if (!paper || !ready || busy || source?.checksum !== paper.checksum) return
+    if (historical || !paper || !ready || busy || source?.checksum !== paper.checksum) return
     setBusy(true)
     try {
       const newRevision = await call<string>('save_annotations', { id: paper.id, data: next, revision })
+      const removed=next.length < marks.length ? marks.find((mark,index)=>next[index]?.id!==mark.id) : undefined
+      if(removed)setDeletedMark(removed)
+      else if(deletedMark&&next.some(item=>item.id===deletedMark.id))setDeletedMark(undefined)
       setMarks(next)
       setRevision(newRevision)
     } catch (error) { report(error) }
@@ -278,7 +289,8 @@ export function Reader({ path, paper, onPage, report, preferences = emptyReading
       </select>
       <button title="Rotate page" onClick={() => setTurns((turns + 1) % 4)}><RotateCw /></button>
       <button title="Find text in PDF" onClick={() => setFindOpen(!findOpen)}><Search /></button>
-      {paper && <>
+      {historical&&paper&&<button onClick={()=>setPanel(!panel)}>Annotations</button>}
+      {paper && !historical && <>
         <button disabled={!verified || !ready || busy || !visibleFrame?.textReady} onMouseDown={e => e.preventDefault()} onClick={() => capture('highlight')}><Highlighter /> Highlight</button>
         <select className="highlight-color" aria-label="Highlight color" value={highlightColor} onChange={e => setHighlightColor(e.target.value as HighlightColor)}>
           {colorKeys.map(color => <option key={color} value={color}>{palette[color].name} · {colorLabel(preferences, color)}</option>)}
@@ -287,6 +299,7 @@ export function Reader({ path, paper, onPage, report, preferences = emptyReading
         <button title="Bookmark this page" disabled={!verified || !ready || busy || !visibleFrame} onClick={() => capture('bookmark')}><BookMarked /></button>
         <button disabled={!verified || !ready || busy} onClick={() => void exportPdf()}><Download /> Export flattened PDF</button>
         <button onClick={() => setPanel(!panel)}>Annotations</button>
+        {paper&&<button onMouseDown={e=>e.preventDefault()} onClick={()=>graph(paper.id,'concept',window.getSelection()?.toString())}>Concept from selection</button>}
       </>}
     </div>
     {findOpen && <form className="toolbar pdf-find" onSubmit={event => { event.preventDefault(); void find() }}>
@@ -316,29 +329,31 @@ export function Reader({ path, paper, onPage, report, preferences = emptyReading
         </div>}
       </div>
       {paper && <aside className="annotation-panel" hidden={!panel}>
-        <div className="reading-panel-tabs"><button aria-pressed={panelTab === 'annotations'} onClick={() => setPanelTab('annotations')}>Annotations</button><button aria-pressed={panelTab === 'notes'} onClick={() => setPanelTab('notes')}>Article notes</button></div>
-        <div hidden={panelTab !== 'notes'}><ArticleNotes paper={paper} report={report} onDirty={onNotesDirty} saveRequest={saveRequest} /></div>
+        {!historical&&<><div className="reading-panel-tabs"><button aria-pressed={panelTab === 'annotations'} onClick={() => setPanelTab('annotations')}>Annotations</button><button aria-pressed={panelTab === 'notes'} onClick={() => setPanelTab('notes')}>Article notes</button></div>
+        <div hidden={panelTab !== 'notes'}><ArticleNotes paper={paper} report={report} onDirty={onNotesDirty} saveRequest={saveRequest} /></div></>}
         <div hidden={panelTab !== 'annotations'}>
         {editColors && <button onClick={editColors}>Edit color labels</button>}
         <select aria-label="Filter highlights by color" value={colorFilter} onChange={e => setColorFilter(e.target.value as HighlightColor | '')}>
           <option value="">All annotations</option>
           {colorKeys.map(color => <option key={color} value={color}>{palette[color].name} · {colorLabel(preferences, color)}</option>)}
         </select>
+        {deletedMark&&<button disabled={busy||!verified} onClick={()=>void store([...marks,deletedMark])}>Undo annotation deletion</button>}
         {!marks.length && <p>Select text to highlight it or save a quotation.</p>}
-        {marks.filter(mark => !colorFilter || (mark.kind === 'highlight' && (mark.color ?? 'yellow') === colorFilter)).map(mark => <article key={mark.id}>
+        {marks.filter(mark => !colorFilter || (mark.kind === 'highlight' && (mark.color ?? 'yellow') === colorFilter)).map(mark => <article key={mark.id}>{!historical&&<button onClick={()=>graph(mark.id,'local')}>Local graph</button>}
           <button className="link-button" onClick={() => { navigate(mark.page); setSelectedMark(mark.id) }}>{mark.kind} · Page {mark.page}</button>
-          {mark.kind === 'highlight' && <select aria-label="Change highlight color" disabled={busy || !verified} value={mark.color ?? 'yellow'}
+          {!historical&&mark.kind === 'highlight' && <select aria-label="Change highlight color" disabled={busy || !verified} value={mark.color ?? 'yellow'}
             onChange={e => void store(marks.map(item => item.id === mark.id ? { ...item, color: e.target.value as HighlightColor } : item))}>
             {colorKeys.map(color => <option key={color} value={color}>{palette[color].name} · {colorLabel(preferences, color)}</option>)}
           </select>}
           <p>{mark.text}</p>
-          <textarea aria-label="Annotation comment" defaultValue={mark.comment} disabled={busy || !verified} onBlur={event => {
+          {historical?<p>{mark.comment}</p>:<><textarea aria-label="Annotation comment" defaultValue={mark.comment} disabled={busy || !verified} onBlur={event => {
             const comment = event.target.value
             if (comment !== mark.comment) void store(marks.map(item => item.id === mark.id ? { ...item, comment } : item))
           }} />
           <button title="Delete annotation" disabled={busy || !verified} onClick={() => {
-            if (window.confirm('Delete this annotation?')) void store(marks.filter(item => item.id !== mark.id))
-          }}><Trash2 /></button>
+            const count=connections(mark.id)
+            if (window.confirm('Delete this annotation? '+count+' graph relationships are associated with it. Manual links will remain available for repair.')) void store(marks.filter(item => item.id !== mark.id))
+          }}><Trash2 /></button></>}
         </article>)}</div>
       </aside>}
     </div>

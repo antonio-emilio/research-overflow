@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import type {Entity} from './graph/model'
+import type {CompletionContext} from '@codemirror/autocomplete'
+import { EditorState } from '@codemirror/state'
+import { useMemo, useEffect, useRef, useState } from 'react'
 import CodeMirror from '@uiw/react-codemirror'
 import { markdown } from '@codemirror/lang-markdown'
 import Markdown from 'react-markdown'
@@ -10,7 +13,7 @@ import { ImagePlus, Save } from 'lucide-react'
 import { call, filename, type Document } from './api'
 
 const markdownLanguage = markdown()
-const editable = /^(knowledge|journal|tasks|projects|experiments|publications|templates|literature\/reviews)\/.+\.md$/
+const editable = /^(roadmaps|knowledge|journal|tasks|projects|experiments|publications|templates|literature\/reviews)\/.+\.md$/
 
 function WorkspaceImage({ source, alt, documentPath }: { source?: string; alt?: string; documentPath: string }) {
   const [url, setUrl] = useState<string>()
@@ -42,8 +45,8 @@ function WorkspaceImage({ source, alt, documentPath }: { source?: string; alt?: 
   return <img src={url} alt={alt ?? ''} onError={() => setFailed(true)} />
 }
 
-export function Editor({ path, dark, report, generation, dirty, onDirty, saveRequest, projectFolder, diagramImages }: {
-  path: string; dark: boolean; report: (value: unknown) => void; generation: number
+export function Editor({ entities,openEntity,path, dark, report, generation, dirty, onDirty, saveRequest, projectFolder, diagramImages }: {
+  entities?:Map<string,Entity>; openEntity:(node:Entity)=>void; path: string; dark: boolean; report: (value: unknown) => void; generation: number
   dirty: boolean; onDirty: (value: boolean) => void; saveRequest: number; projectFolder?: string; diagramImages: string[]
 }) {
   const [doc, setDoc] = useState<Document>()
@@ -55,6 +58,18 @@ export function Editor({ path, dark, report, generation, dirty, onDirty, saveReq
   const current = useRef({ doc, dirty, busy })
   current.current = { doc, dirty, busy }
   const request = useRef(0)
+  const completion=useMemo(()=>EditorState.languageData.of(()=>[{autocomplete:(context:CompletionContext)=>{
+    const match=context.matchBefore(/\[\[[^\]\n|]*/)
+    if(!match||!entities)return null
+    const q=match.text.slice(2).toLowerCase()
+    const options=[]
+    for(const n of entities.values()){
+      if(![n.title,n.id,n.meta.project,n.meta.citation_key,...n.aliases].join(' ').toLowerCase().includes(q))continue
+      options.push({label:n.title,detail:n.type+' · '+(n.meta.project||n.path),type:'reference',apply:n.id+'|'+n.title+']]'})
+      if(options.length===80)break
+    }
+    return {from:match.from+2,to:context.pos+(context.state.sliceDoc(context.pos,context.pos+2)===']]'?2:0),options,filter:false}
+  }}]),[entities])
   const md = path.endsWith('.md')
   const canEdit = projectFolder === undefined && !/^projects\/[^/]+\/files\//.test(path) && editable.test(path)
 
@@ -112,6 +127,7 @@ export function Editor({ path, dark, report, generation, dirty, onDirty, saveReq
     finally { setBusy(false) }
   }
 
+  if (path.startsWith('assets/')&&/\.(png|jpe?g|webp)$/i.test(path))return <article className="markdown"><WorkspaceImage source={path} documentPath="" alt={filename(path)}/></article>
   if (!doc && readError) return <p className="warning" role="alert">{readError}</p>
   if (!doc) return <p className="empty">Opening document…</p>
   return <div className="editor">
@@ -131,7 +147,7 @@ export function Editor({ path, dark, report, generation, dirty, onDirty, saveReq
     {conflict && <div className="warning" role="alert">This file changed on disk. Copy your edits before reloading. <button onClick={() => { if (window.confirm('Discard the unsaved editor text?')) void reload(true) }}>Reload from disk</button></div>}
     <div className="editor-panes">
       {(!md || mode !== 'Preview') && <div className="source"><CodeMirror
-        value={text} height="100%" theme={dark ? 'dark' : 'light'} extensions={md ? [markdownLanguage] : []}
+        value={text} height="100%" theme={dark ? 'dark' : 'light'} extensions={md ? [markdownLanguage,completion] : []}
         editable={canEdit && !busy} readOnly={!canEdit || busy} onChange={value => {
           current.current.dirty = value !== doc.text
           setText(value)
@@ -140,9 +156,15 @@ export function Editor({ path, dark, report, generation, dirty, onDirty, saveReq
         basicSetup={{ foldGutter: false }}
       /></div>}
       {md && mode !== 'Source' && <article className="markdown"><Markdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]} components={{
-        a: ({ children }) => <span>{children}</span>,
+        a: ({ children,href }) => {
+          let ref=''
+          if(href?.startsWith('#entity-')){try{ref=decodeURIComponent(href.slice(8))}catch{return <span>{children}</span>}}
+          if(!ref||!entities)return <span>{children}</span>
+          const matches=entities.has(ref)?[entities.get(ref)!]:[...entities.values()].filter(n=>[n.title,n.path,n.meta.citation_key,...n.aliases].some(x=>x?.toLowerCase()===ref.toLowerCase()))
+          return matches.length===1?<button className="link-button" onClick={()=>openEntity(matches[0])}>{children}</button>:<span className="warning" title="Missing or ambiguous reference">⚠ {children}</span>
+        },
         img: ({ src, alt }) => projectFolder === undefined ? <WorkspaceImage source={src} alt={alt} documentPath={path} /> : <span>{alt}</span>,
-      }}>{text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '')}</Markdown></article>}
+      }}>{text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').replace(/\[\[([^\]\n|]+)(?:\|([^\]\n]*))?\]\]/g,(_,id,label)=>'['+(label||id)+'](#entity-'+encodeURIComponent(id)+')')}</Markdown></article>}
     </div>
   </div>
 }

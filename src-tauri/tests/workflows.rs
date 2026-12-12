@@ -516,3 +516,377 @@ fn calendar_uses_existing_dates_and_preserves_scheduled_templates() {
     assert_eq!(tasks[0].priority, "High");
     assert_eq!(tasks[0].kind, "deadline");
 }
+
+#[test]
+fn graph_rebuilds_after_commit_clone_and_branch_switch() {
+    use research_studio::{graph, projects};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("source");
+    fs::create_dir(&root).unwrap();
+    let local = temp.path().join("links");
+    ws::create(&root, "Traceability", "").unwrap();
+    git::run(&root, "init", "").unwrap();
+    git_cli(&root, &["config", "user.name", "Graph Test"]);
+    git_cli(&root, &["config", "user.email", "graph@example.invalid"]);
+    let pdf = temp.path().join("source.pdf");
+    fs::write(&pdf, b"%PDF-1.7\n% storage fixture\n").unwrap();
+    let article = ws::import_pdf(&root, &pdf, "Algorithms".into(), vec![], String::new()).unwrap();
+    let project = projects::create(
+        &root,
+        &local,
+        "Transform",
+        projects::Mode::Files,
+        None,
+        None,
+        "2026-12-12",
+    )
+    .unwrap();
+    let code = format!("projects/{}/files/test.py", project.folder);
+    ws::write(&root, &code, b"print(42)", None).unwrap();
+    git::run(&root, "commit-all", "Implementation").unwrap();
+    let hash = git_cli_output(&root, &["rev-parse", "HEAD"]);
+    assert_eq!(
+        git::revision_text(&root, &hash, Some(&code)).unwrap(),
+        "print(42)"
+    );
+    for (path, id, kind, link) in [
+        (
+            "knowledge/concept.md",
+            "algorithm",
+            "concept",
+            article.id.as_str(),
+        ),
+        ("knowledge/note.md", "record", "note", "algorithm"),
+        (
+            "experiments/test.md",
+            "experiment",
+            "experiment",
+            project.id.as_str(),
+        ),
+        ("experiments/result.md", "output", "result", "experiment"),
+        (
+            "publications/article.md",
+            "publication",
+            "publication",
+            "output",
+        ),
+        ("tasks/followup.md", "task", "task", "publication"),
+    ] {
+        let extra = if id == "experiment" {
+            format!("commit: {hash}\n")
+        } else {
+            String::new()
+        };
+        let text = format!("---\nid: {id}\ntype: {kind}\n{extra}---\n[[{link}]]");
+        ws::write(&root, path, text.as_bytes(), None).unwrap();
+    }
+    let manual = serde_json::json!({"edges":[{"id":"link","source":project.id,"target":"algorithm","type":"implements","origin":"manual"}]});
+    ws::write(
+        &root,
+        "knowledge/graph.json",
+        manual.to_string().as_bytes(),
+        None,
+    )
+    .unwrap();
+    assert!(git::run(&root, "status", "")
+        .unwrap()
+        .contains("knowledge/graph.json"));
+    git::run(&root, "commit-all", "Research context").unwrap();
+    let clone =
+        git::clone_workspace(temp.path(), "restored", root.to_str().unwrap(), false).unwrap();
+    let scan = |root: &Path| {
+        let data =
+            serde_json::to_value(graph::scan(root, &local, Default::default()).unwrap()).unwrap();
+        let mut docs = std::collections::BTreeMap::new();
+        for file in data["changed"].as_array().unwrap() {
+            docs.insert(
+                file["path"].as_str().unwrap().to_string(),
+                file["text"].clone(),
+            );
+        }
+        docs
+    };
+    assert_eq!(scan(&root), scan(&clone));
+    assert_eq!(
+        ws::read(&clone, "knowledge/graph.json").unwrap().text,
+        manual.to_string()
+    );
+    git_cli(&clone, &["checkout", "-b", "early", &hash]);
+    assert!(!scan(&clone).contains_key("experiments/result.md"));
+    git_cli(&clone, &["checkout", "-"]);
+    assert_eq!(scan(&root), scan(&clone));
+}
+fn git_cli_output(root: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .current_dir(root)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+#[test]
+fn snapshots_isolate_history_verify_restore_and_clone() {
+    use research_studio::history::*;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("research");
+    fs::create_dir(&root).unwrap();
+    ws::create(&root, "History", "").unwrap();
+    git::run(&root, "init", "").unwrap();
+    git_cli(&root, &["config", "user.name", "History tests"]);
+    git_cli(&root, &["config", "user.email", "history@example.invalid"]);
+    let path = "knowledge/context.md";
+    ws::write(&root, path, b"first", None).unwrap();
+    let pdf = dir.path().join("sample.pdf");
+    fs::write(&pdf, b"%PDF-1.7\nfixture").unwrap();
+    let paper = ws::import_pdf(&root, &pdf, "Paper".into(), vec![], String::new()).unwrap();
+    let folder = format!("literature/papers/{}", paper.id);
+    ws::write(&root, &format!("{folder}/annotations.json"), b"[]", None).unwrap();
+    let head = git::run(&root, "commit-all", "initial")
+        .unwrap()
+        .trim()
+        .to_string();
+    let snapshot = Snapshot {
+        id: String::new(),
+        title: "Initial".into(),
+        tag: "research/initial".into(),
+        commit: head.clone(),
+        created: "2026-12-12".into(),
+        category: "Milestone".into(),
+        description: "Testing".into(),
+        notes: "A\nB".into(),
+        links: vec![],
+        tags: vec![],
+        author: String::new(),
+        branch: String::new(),
+        dependencies: vec![],
+        problem: String::new(),
+    };
+    let saved = create(&root, snapshot.clone()).unwrap();
+    assert_eq!(saved.notes, "A\nB");
+    assert!(create(&root, snapshot.clone()).is_err());
+    assert!(create(
+        &root,
+        Snapshot {
+            tag: "bad..ref".into(),
+            ..snapshot.clone()
+        }
+    )
+    .is_err());
+    assert!(verify(&root, &saved, 0).unwrap()["issues"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    fs::write(root.join(path), "second").unwrap();
+    git_cli(&root, &["add", path]);
+    fs::write(root.join(path), "third").unwrap();
+    fs::write(root.join("untracked"), "keep").unwrap();
+    let state = || {
+        [
+            git_cli_output(&root, &["branch", "--show-current"]),
+            git_cli_output(&root, &["ls-files", "--stage"]),
+            git_cli_output(&root, &["status", "--porcelain"]),
+            fs::read_to_string(root.join(path)).unwrap(),
+            fs::read_to_string(root.join("untracked")).unwrap(),
+        ]
+    };
+    let before = state();
+    assert_eq!(blob(&root, &head, path).unwrap(), b"first");
+    assert_eq!(
+        blob(&root, &head, &format!("{folder}/original.pdf")).unwrap(),
+        fs::read(pdf).unwrap()
+    );
+    assert!(tree(&root, &head, true)
+        .unwrap()
+        .iter()
+        .any(|f| f.text.as_deref() == Some("[]")));
+    assert!(blob(&root, &head, "../etc/passwd").is_err());
+    assert!(revision(&root, "--help").is_err());
+    let tar = dir.path().join("research.tar");
+    archive(&root, &saved.tag, &tar).unwrap();
+    assert!(
+        verify_archive(&tar).unwrap()["verified_files"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
+    assert_eq!(before, state());
+    let second = create(
+        &root,
+        Snapshot {
+            tag: "research/dirty".into(),
+            ..snapshot.clone()
+        },
+    )
+    .unwrap();
+    assert_eq!(second.commit, head);
+    assert_eq!(before, state());
+    assert!(restore(&root, &head, path, Some("stale")).is_err());
+    restore(&root, &head, path, Some(&ws::digest(b"third"))).unwrap();
+    assert_eq!(fs::read(root.join(path)).unwrap(), b"first");
+    let pointer = format!(
+        "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 2\n",
+        "0".repeat(64)
+    );
+    fs::write(root.join("artifact"), pointer).unwrap();
+    git::run(&root, "commit-all", "Artifact").unwrap();
+    let latest = create(
+        &root,
+        Snapshot {
+            commit: "HEAD".into(),
+            tag: "research/second".into(),
+            ..snapshot.clone()
+        },
+    )
+    .unwrap();
+    assert!(verify(&root, &latest, 0).unwrap()["issues"]
+        .to_string()
+        .contains("Missing local LFS"));
+    assert!(compare(&root, &head, &latest.commit)
+        .unwrap()
+        .contains("artifact"));
+    let historic = create(
+        &root,
+        Snapshot {
+            tag: "research/old".into(),
+            ..snapshot
+        },
+    )
+    .unwrap();
+    assert_eq!(historic.commit, head);
+    let clone = git::clone_workspace(dir.path(), "cloned", root.to_str().unwrap(), false).unwrap();
+    assert_eq!(catalog(&clone).unwrap().len(), 4);
+    assert_eq!(blob(&clone, &saved.commit, path).unwrap(), b"first");
+
+    let remote = dir.path().join("bare");
+    git_cli(&root, &["init", "--bare", remote.to_str().unwrap()]);
+    git_cli(
+        &root,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    let branch = git_cli_output(&root, &["branch", "--show-current"]);
+    git_cli(
+        &root,
+        &[
+            "config",
+            &format!("branch.{}.remote", branch.trim()),
+            "origin",
+        ],
+    );
+    git_cli(
+        &root,
+        &[
+            "config",
+            &format!("branch.{}.merge", branch.trim()),
+            "refs/heads/main",
+        ],
+    );
+    let preview = sync(&root, &saved.tag, "push", None).unwrap();
+    assert!(sync(&root, &saved.tag, "push", Some("stale")).is_err());
+    assert!(sync(&root, "", "discover", None).unwrap().is_empty());
+    sync(&root, &saved.tag, "push", Some(&preview)).unwrap();
+    git_cli(
+        &clone,
+        &["remote", "set-url", "origin", remote.to_str().unwrap()],
+    );
+    git_cli(&clone, &["tag", "-d", &saved.tag]);
+    let fetch = sync(&clone, &saved.tag, "fetch", None).unwrap();
+    sync(&clone, &saved.tag, "fetch", Some(&fetch)).unwrap();
+    assert_eq!(catalog(&clone).unwrap().len(), 4);
+}
+
+#[test]
+#[ignore = "synthetic multi-year repository benchmark"]
+fn snapshot_scale() {
+    use research_studio::history::*;
+    use std::{io::Write, process::Stdio, time::Instant};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    git_cli(root, &["init", "-b", "main"]);
+    git_cli(root, &["config", "user.name", "Scale tests"]);
+    git_cli(root, &["config", "user.email", "scale@example.invalid"]);
+    let data = vec![42u8; 64 * 1024 * 1024];
+    let oid = ws::digest(&data);
+    let base = root.join(format!(".git/lfs/objects/{}/{}", &oid[..2], &oid[2..4]));
+    fs::create_dir_all(&base).unwrap();
+    fs::write(base.join(&oid), &data).unwrap();
+    let mut git = Command::new("git")
+        .current_dir(root)
+        .args(["fast-import", "--quiet"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stream = git.stdin.take().unwrap();
+    for i in 1..=2000 {
+        writeln!(
+            stream,
+            "commit refs/heads/main\ncommitter Test <scale@example.invalid> {} +0000\ndata 4\ntest",
+            1700000000 + i
+        )
+        .unwrap();
+        if i == 1 {
+            for n in 0..2000 {
+                let body = format!("title: Paper {n}\n");
+                writeln!(
+                    stream,
+                    "M 100644 inline literature/papers/{n}/paper.yaml\ndata {}\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+            let body = format!(
+                "version https://git-lfs.github.com/spec/v1\noid sha256:{oid}\nsize {}\n",
+                data.len()
+            );
+            writeln!(
+                stream,
+                "M 100644 inline artifact\ndata {}\n{body}",
+                body.len()
+            )
+            .unwrap();
+        }
+        writeln!(
+            stream,
+            "M 100644 inline experiments/results/{i}.txt\ndata 1\nx\n"
+        )
+        .unwrap();
+    }
+    drop(stream);
+    assert!(git.wait().unwrap().success());
+    let hashes = git_cli_output(root, &["rev-list", "HEAD"]);
+    assert_eq!(hashes.lines().count(), 2000);
+    for (n, h) in hashes.lines().step_by(10).enumerate() {
+        create(
+            root,
+            Snapshot {
+                id: String::new(),
+                title: format!("Scale {n}"),
+                tag: format!("research/scale-{n}"),
+                commit: h.into(),
+                created: "2026-12-12".into(),
+                category: "Test".into(),
+                description: String::new(),
+                notes: String::new(),
+                links: vec![],
+                tags: vec![],
+                author: String::new(),
+                branch: String::new(),
+                dependencies: vec![],
+                problem: String::new(),
+            },
+        )
+        .unwrap();
+    }
+    let now = Instant::now();
+    assert_eq!(catalog(root).unwrap().len(), 200);
+    eprintln!("catalog {:?}", now.elapsed());
+    let now = Instant::now();
+    let files = tree(root, "HEAD", true).unwrap();
+    assert_eq!(files.len(), 4001);
+    assert_eq!(files.iter().filter(|f| f.text.is_some()).count(), 2000);
+    eprintln!("tree {:?}", now.elapsed());
+    let now = Instant::now();
+    assert_eq!(blob(root, "HEAD", "artifact").unwrap(), data);
+    eprintln!("local LFS {:?}", now.elapsed());
+}

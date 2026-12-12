@@ -1,0 +1,153 @@
+.kg {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  flex: 1;
+  gap: 0.45rem;
+  padding: 0.6rem;
+  background: var(--canvas);
+  font-size: 0.9rem;
+  overflow: auto;
+}
+.kg-full {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+}
+.kg-tools,
+.kg-row {
+  display: flex;
+  gap: 0.3rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.kg button,
+.kg select,
+.kg input {
+  font-size: inherit;
+  max-width: 100%;
+  padding: 0.38rem 0.52rem;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.kg label {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0.3rem 0;
+}
+.kg input[type='number'] {
+  width: 4rem;
+}
+.kg input[type='color'] {
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+}
+.kg input[type='checkbox'] {
+  flex: none;
+  width: 1rem;
+}
+.kg-body {
+  display: flex;
+  flex: 1;
+  min-height: 220px;
+  overflow: hidden;
+  position: relative;
+}
+.kg aside {
+  width: min(235px, 28%);
+  background: var(--sidebar);
+  padding: 0.65rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.kg aside.kg-inspector {
+  width: min(290px, 34%);
+}
+.kg aside button {
+  text-align: left;
+  margin: 0.12rem 0;
+}
+.kg-row {
+  flex-wrap: nowrap;
+  border-bottom: 1px solid var(--line);
+}
+.kg-row button:first-child {
+  flex: 1;
+}
+.kg-row button:last-child {
+  color: var(--accent);
+  max-width: 45%;
+}
+.kg details,
+.kg section {
+  border-top: 1px solid var(--line);
+  padding: 0.45rem 0;
+}
+.kg summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.35rem 0;
+}
+.kg form {
+  display: grid;
+  gap: 0.45rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.kg-surface {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+  background: var(--surface);
+}
+.kg-canvas {
+  position: absolute;
+  inset: 0;
+}
+.kg-tip {
+  position: absolute;
+  bottom: 0.75rem;
+  left: 0.75rem;
+  right: 0.75rem;
+  pointer-events: none;
+  background: var(--sidebar);
+  padding: 0.5rem;
+  overflow-wrap: anywhere;
+}
+.kg-search {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+  max-width: 26rem;
+}
+.kg-search input {
+  width: 100%;
+  min-width: 8rem;
+}
+.kg-search > div {
+  position: absolute;
+  top: 100%;
+  z-index: 3;
+  left: 0;
+  width: 100%;
+  max-height: 235px;
+  overflow: auto;
+  background: var(--surface);
+  box-shadow: 0 5px 14px var(--shadow);
+}
+.kg-search button {
+  width: 100%;
+  display: block;
+  text-align: left;
+}
+.kg button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.kg aside .kg-search > div {
+  position: static;
+}

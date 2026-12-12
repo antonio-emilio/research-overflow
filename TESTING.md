@@ -33,3 +33,28 @@ In 0.1.7, the PDF.js regression and all 11 backend integration tests passed. A W
 In 0.1.8, a WebKitWebDriver check on the AppImage in extraction mode opened a workspace with 250 generated notes and scrolled the Dashboard sidebar to the bottom, middle, and top without a JavaScript error. The PDF.js regression and all 11 backend integration tests passed.
 
 In 0.1.9, the PDF.js regression and all 13 backend integration tests passed. Testing on the AppImage in extraction mode verified creation of a meeting, a task, and a deadline from the calendar, opening a linked Markdown record, and viewing the same entries from Journal. The Dashboard included an incomplete task due in 14 days and excluded a completed task and a task due in 15 days. Exporting two selected references after filtering by tag produced a BibTeX file containing exactly those references.
+
+## Knowledge Graph 0.1.10
+
+Run `npm test` with the local build environment active. The PDF regression, graph parsing and path tests and all 14 Rust workflow tests passed. The Git workflow created a project and PDF-backed paper, read source at a committed hash, saved research records, checked Source Control output, ran Commit All, cloned, compared the scanner inputs and manual store, and switched branches in the clone.
+
+Under Xvfb, WebKitWebDriver opened the packaged AppImage in extraction mode with a disposable workspace. The test used the desktop commands for a BibTeX import, project creation, Git commit and Markdown records for a concept, note, experiment, result, publication and follow-up task. In the interface it linked the project to the concept with `implements`, found a path from the experiment to the imported paper, created a second relationship and concept, opened a local graph, saved a view, detected an external note with a citation, opened the note and displayed the graph beside it. Commit All and a local clone preserved the graph file.
+
+Run `GRAPH_BENCH=1 node tests/graph.test.mjs` for the synthetic workload. One run on this development machine parsed 11,400 synthetic Markdown records in 543 ms and built the 34,200-edge index in 141 ms. The mix was 1,000 papers, 5,000 notes, 2,000 concepts, 3,000 annotations, 300 experiments and 100 projects. This measures in-memory parsing and traversal structures. It excludes filesystem I/O, the worker transfer, WebKit rendering, force layout and actual PDF data.
+
+The final AppImage test also pinned and unpinned a paper node and exported its local view through the GTK save dialog. The resulting file had a valid PNG signature.
+
+## Roadmap and snapshots
+
+From the project root with the build environment loaded, run the following commands.
+
+```sh
+npm test
+PLAN_BENCH=1 node tests/planning.test.mjs
+cargo test --manifest-path src-tauri/Cargo.toml --no-default-features snapshot_scale -- --ignored --nocapture
+xvfb-run -a -s '-screen 0 1440x960x24' python3 tests/planning-desktop.py 'src-tauri/target/release/bundle/appimage/Research Studio_0.1.11_amd64.AppImage' src-tauri/target/local-build/sysroot/usr/bin/WebKitWebDriver
+```
+
+The desktop harness requires a matching WebKitWebDriver. It uses disposable application state, local test data and automatic confirmation of test dialogs. Run it only on a trusted test build. It exercises pointer drag and resize, conflict cancellation, historical PDF rendering and highlights after working files change, task links, baselines, milestone acceptance, two tagged states, historical views, comparison and cloning. The Rust workflow test additionally checks branch, staging, modified and untracked files, missing LFS content, tag collisions, restoration guards, TAR verification and a round trip through a local bare remote. No network account or real research workspace is used.
+
+A sample synthetic run of the planning model with three plans, 3,000 items and 5,000 tasks took about 30 ms. The separate Rust debug benchmark created 2,000 commits and 200 annotated snapshots. Reading the catalog took 8 ms, loading a 4,001-file tree including 2,000 paper metadata files took 32 ms, and materializing and checking a 64 MiB local LFS object took 590 ms. These are single local measurements of individual operations. They exclude desktop rendering and do not predict remote performance.

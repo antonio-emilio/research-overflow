@@ -1,6 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Activity, ArrowUpRight, BookOpen, Braces, CalendarDays, ChevronRight, CircleCheck, ClipboardList, FileText, FlaskConical, Folder, FolderOpen, GitBranch, LayoutDashboard, Library, Menu, Network, PanelLeft, Pin, Plus, Quote, Search, Settings, X } from 'lucide-react'
+import { useGraph } from './graph/useGraph'
+import type { Entity } from './graph/model'
+import type {Snapshot} from './planning/model'
+import type {Request as PlanningRequest} from './planning/io'
+import { ChartGantt, Camera, Share2, Activity, ArrowUpRight, BookOpen, Braces, CalendarDays, ChevronRight, CircleCheck, ClipboardList, FileText, FlaskConical, Folder, FolderOpen, GitBranch, LayoutDashboard, Library, Menu, Network, PanelLeft, Pin, Plus, Quote, Search, Settings, X } from 'lucide-react'
 import { call, filename, localDay, paperPath, paperStatuses, type Bibliography, type Document, type Entry, type Hit, type Opened, type Paper, type Retrieved } from './api'
 import { modeLabel, ProjectBrowser, type Mode, type Project } from './Projects'
 import { BibtexLibrary } from './BibtexLibrary'
@@ -9,18 +13,23 @@ import type { DiagramKind } from './Diagram'
 import { colorKeys, colorLabel, emptyReading, palette, updatePaper, updateReading, type HighlightColor, type ReadingPreferences } from './reading'
 import './style.css'
 
+const Roadmap = lazy(()=>import('./planning/Roadmap'))
+const Snapshots = lazy(()=>import('./planning/Snapshots'))
+const History = lazy(()=>import('./planning/History'))
+const Graph = lazy(() => import('./graph/Graph'))
 const Editor = lazy(() => import('./Editor').then(module => ({ default: module.Editor })))
 const DiagramEditor = lazy(() => import('./Diagram').then(module => ({ default: module.DiagramEditor })))
 const Reader = lazy(() => import('./Reader').then(module => ({ default: module.Reader })))
 
 const modules = [
   ['Dashboard', LayoutDashboard, ''], ['Literature', Library, 'literature/'], ['Citations', Quote, ''],
-  ['Knowledge', BookOpen, 'knowledge/'], ['Journal', CalendarDays, 'journal/'], ['Code & Projects', Braces, ''],
+  ['Research Roadmap', ChartGantt, ''], ['Research Snapshots', Camera, ''],
+  ['Knowledge Graph', Share2, ''], ['Knowledge', BookOpen, 'knowledge/'], ['Journal', CalendarDays, 'journal/'], ['Code & Projects', Braces, ''],
   ['Experiments', FlaskConical, 'experiments/'], ['Tasks', ClipboardList, 'tasks/'], ['Publications', FileText, 'publications/'],
   ['Search', Search, ''], ['Source Control', GitBranch, ''], ['Settings', Settings, ''], ['Diagrams', Network, 'diagrams/'],
 ] as const
 type Module = typeof modules[number][0]
-type Tab = { key: string; title: string; path?: string; id?: string; pinned?: boolean; projectFolder?: string; kind: 'file' | 'paper' | 'metadata' | 'diagram' }
+type Tab = { key: string; title: string; path?: string; id?: string; pinned?: boolean; projectFolder?: string; snapshot?: Snapshot; compare?:string; kind: 'roadmap' | 'snapshots' | 'history' | 'graph' | 'file' | 'paper' | 'metadata' | 'diagram' }
 type DiagramSummary = { path: string; title: string; kind: DiagramKind | null }
 type Task = { path: string; title: string; status: string; priority: string; due: string | null; kind: string; revision: string }
 type Meeting = { path: string; title: string; date: string | null }
@@ -100,6 +109,13 @@ function App() {
   const scroll = useRef<Tab[]>([])
   const dark = theme === 'Dark' || (theme === 'System' && systemDark)
   const report = useCallback((value: unknown) => setNotice(value instanceof Error ? value.message : String(value)), [])
+  const [planRequest,requestPlan]=useState<PlanningRequest>({})
+  const [snapshotRequest,requestSnapshot]=useState<PlanningRequest>({})
+  const [snapshots,setSnapshots]=useState<Snapshot[]>([])
+  const [graphRequest,setGraphRequest]=useState<{id:string;action:string;passage?:string}>({id:'',action:''})
+  const [jump,setJump]=useState<{id:string;parent:string;page:number}>()
+  const graph=useGraph(opened?.root,generation,!!opened && (tabs.some(t=>['graph','roadmap','snapshots','paper'].includes(t.kind)||t.path?.endsWith('.md'))||module==='Knowledge Graph'),report,snapshots)
+  const graphNodes=graph.snapshot?.index.nodes
   const unsaved = Object.values(dirty).some(Boolean)
 
   useEffect(() => { call<Recent[]>('recent_workspaces').then(setRecents).catch(report) }, [report])
@@ -189,7 +205,49 @@ function App() {
     return () => window.removeEventListener('beforeunload', preventExit)
   }, [unsaved])
 
+  function showGraph(action:string,id?:string,passage?:string){
+    const tab=tabs.find(t=>t.key===active)
+    const ref=id??(tab?.projectFolder ? 'projects/'+tab.projectFolder+'/files/'+tab.path : tab?.projectFolder===''?'code/'+tab.path:tab?.id||tab?.path||'')
+    setGraphRequest({id:ref,action,passage})
+    const graphTab:Tab={key:'graph',kind:'graph',title:'Knowledge Graph'}
+    if(action==='split'){
+      setTabs(current=>current.some(t=>t.kind==='graph')?current:[...current,graphTab])
+      setSplit('side');setSecond('graph')
+    }else{
+      setSplit('none');setSecond('');openTab(graphTab)
+    }
+  }
+  function openGraphNode(n:Entity){
+    if(n.path.startsWith('roadmaps/')&&n.path.endsWith('/plan.json')){openPlan(n.id);return}
+    if(n.type==='research-snapshot'){snapshot({id:n.id});return}
+    const paper=papers.find(p=>p.id===(n.parent||n.id))
+    if(paper){
+      if(n.parent)setJump({id:n.id,parent:n.parent,page:Number(n.meta.page)})
+      openPaper(paper);return
+    }
+    const project=n.path.match(/^projects\/([^/]+)\/files\/(.+)/)
+    if(project){openSource(project[1],project[2]);return}
+    if(n.path.startsWith('code/')){openSource('',n.path.slice(5));return}
+    if(n.meta.folder){setSelectedProject(n.meta.folder);selectModule('Code & Projects');return}
+    if(n.path)openFile(n.path)
+    else report(n.description||n.id)
+  }
+  function openPlan(id=''){
+    requestPlan({id,nonce:Date.now()})
+    setModule('Research Roadmap')
+    setSplit('none');setSecond('')
+    openTab({key:'roadmap',title:'Research Roadmap',kind:'roadmap'})
+  }
+  function snapshot(req:PlanningRequest={}){
+    requestSnapshot({...req,nonce:Date.now()})
+    setModule('Research Snapshots')
+    setSplit('none');setSecond('')
+    openTab({key:'snapshots',title:'Research Snapshots',kind:'snapshots'})
+  }
   function selectModule(next: Module) {
+    if(next==='Research Roadmap'){openPlan();return}
+    if(next==='Research Snapshots'){snapshot();return}
+    if(next==='Knowledge Graph'){setModule(next);showGraph('global','');return}
     setModule(next)
     setActive('')
     setSecond('')
@@ -283,6 +341,9 @@ function App() {
       if (!next) return
       setOpened(next)
       setTabs([])
+      setSnapshots([]);requestPlan({});requestSnapshot({})
+      setJump(undefined)
+      setGraphRequest({id:'',action:''})
       setDirty({})
       setSaveRequests({})
       setEntries([])
@@ -572,6 +633,10 @@ function App() {
   }
 
   function renderTab(tab: Tab) {
+    if(tab.kind==='roadmap')return <Roadmap markDirty={value=>setDirty(current=>current.roadmap===value?current:{...current,roadmap:value})} generation={generation} paths={entries.map(e=>e.path)} index={graph.snapshot?.index} events={calendarEvents} request={planRequest} open={id=>{const n=graphNodes?.get(id);if(n)openGraphNode(n);else openFile(id)}} snapshot={snapshot} report={report} createTask={(date,kind='task')=>promptEntity(kind==='meeting'?'Journal':'Tasks',date,kind)} graph={id=>showGraph('local',id)}/>
+    if(tab.kind==='snapshots')return <Snapshots request={snapshotRequest} report={report} unsaved={unsaved} index={graph.snapshot?.index} onCatalog={setSnapshots} roadmap={openPlan} open={(s,compare)=>openTab({kind:'history',snapshot:s,compare,key:'history:'+s.commit+':'+(compare||''),title:'◷ '+s.title})}/>
+    if(tab.kind==='history'&&tab.snapshot)return <History item={tab.snapshot} compareTo={tab.compare||''} unsaved={unsaved} report={report}/>
+    if(tab.kind==='graph')return graph.snapshot?<Graph {...graph.snapshot} request={graphRequest} save={graph.save} rebuild={graph.rebuild} open={openGraphNode} report={report}/>:<p className="empty">Indexing research files…</p>
     const paper = papers.find(item => item.id === tab.id)
     const markDirty = (value: boolean) => setDirty(current => current[tab.key] === value ? current : { ...current, [tab.key]: value })
     if (tab.kind === 'diagram' && tab.path) return <DiagramEditor path={tab.path} onDirty={markDirty}
@@ -581,7 +646,7 @@ function App() {
       if (tab.id && !paper) return <p className="empty">Loading article metadata…</p>
       return <div className="paper-tab">
         {paper && <div className="toolbar"><BookOpen /><strong>{paper.title}</strong><span className="pill">{paper.status}</span><button onClick={() => openPaper(paper, true)}>Edit metadata</button></div>}
-        <Reader path={tab.path} paper={paper} report={report} preferences={reading} editColors={openColorLabels} onNotesDirty={markDirty} saveRequest={saveRequests[tab.key] ?? 0} onPage={paper ? async page => {
+        <Reader jump={jump?.parent===paper?.id?jump:undefined} connections={id=>graph.snapshot?.index.adj.get(id)?.length??0} graph={(id,action,passage)=>showGraph(action,id,passage)} path={tab.path} paper={paper} report={report} preferences={reading} editColors={openColorLabels} onNotesDirty={markDirty} saveRequest={saveRequests[tab.key] ?? 0} onPage={paper ? async page => {
           try {
             const [latest, revision] = await call<[Paper, string]>('paper_document', { id: paper.id })
             if (latest.page !== page) await call('save_paper', { paper: { ...latest, page }, revision })
@@ -589,7 +654,7 @@ function App() {
         } : undefined} />
       </div>
     }
-    if (tab.path) return <Editor diagramImages={diagramImages} path={tab.path} projectFolder={tab.projectFolder} dark={dark} report={report} generation={generation}
+    if (tab.path) return <Editor entities={graphNodes} openEntity={openGraphNode} diagramImages={diagramImages} path={tab.path} projectFolder={tab.projectFolder} dark={dark} report={report} generation={generation}
       dirty={!!dirty[tab.key]} onDirty={markDirty} saveRequest={saveRequests[tab.key] ?? 0} />
     return null
   }
@@ -605,7 +670,7 @@ function App() {
       <nav className="activity-bar" aria-label="Modules">
         {modules.map(([label, Icon]) => <button key={label} title={label} aria-label={label} aria-current={module === label ? 'page' : undefined} onClick={() => selectModule(label)}><Icon /></button>)}
       </nav>
-      {sidebar && <aside className="sidebar">
+      {sidebar && !['Knowledge Graph','Research Roadmap','Research Snapshots'].includes(module) && <aside className="sidebar">
         <div className="side-heading"><span>{module === 'Dashboard' ? 'Workspace' : module}</span><button title="Hide sidebar" onClick={() => setSidebar(false)}><PanelLeft /></button></div>
         <div className="side-name"><Folder /> {opened.workspace.name}</div>
         {module === 'Literature' ? <>
@@ -647,6 +712,17 @@ function App() {
             {!tab.pinned && <button className="tab-close" title={`Close ${tab.title}`} onClick={() => closeTab(tab.key)}><X /></button>}</div>)}
         </div>
         {active && <div className="pane-tools">
+          {!['graph','roadmap','snapshots','history'].includes(tabs.find(t=>t.key===active)?.kind||'')&&<>
+          <select aria-label="Research actions" value="" onChange={e=>{
+            const t=tabs.find(t=>t.key===active)!
+            const path=t.projectFolder?'projects/'+t.projectFolder+'/files/'+t.path:t.path
+            const id=t.id||[...graphNodes?.values()||[]].find(n=>n.path===path)?.id||path||''
+            if(e.target.value==='plan')openPlan(id)
+            else snapshot({title:t.title,links:[id]})
+          }}><option value="">Research</option><option value="plan">Show / add to roadmap</option><option value="snapshot">Create snapshot</option></select>
+          <select aria-label="Knowledge Graph actions" value="" onChange={e=>showGraph(e.target.value)}>
+            <option value="">Knowledge Graph</option><option value="local">Open local graph</option><option value="split">Graph beside document</option><option value="add">Add relationship</option><option value="concept">Create concept</option>
+          </select></>}
           <button onClick={() => setTabs(current => current.map(tab => tab.key === active ? { ...tab, pinned: !tab.pinned } : tab))}><Pin /> {tabs.find(tab => tab.key === active)?.pinned ? 'Unpin' : 'Pin'}</button>
           <select aria-label="Split editor" value={split} disabled={tabs.length < 2} onChange={event => {
             const next = event.target.value as typeof split
@@ -656,8 +732,8 @@ function App() {
           {split !== 'none' && <select aria-label="Second document" value={second} onChange={event => setSecond(event.target.value)}>{tabs.filter(tab => tab.key !== active).map(tab => <option key={tab.key} value={tab.key}>{tab.title}</option>)}</select>}
         </div>}
         {!active && <div className="module-page">
-          {module === 'Dashboard' ? dashboard
-            : module === 'Source Control' ? <GitPanel report={report} unsaved={unsaved} generation={generation} />
+          {module==='Research Roadmap'||module==='Research Snapshots'?<button onClick={()=>selectModule(module)}>Open {module}</button>:module === 'Knowledge Graph' ? <button onClick={()=>showGraph('global','')}>Open Knowledge Graph</button> : module === 'Dashboard' ? dashboard
+            : module === 'Source Control' ? <GitPanel snapshot={()=>snapshot()} report={report} unsaved={unsaved} generation={generation} />
             : module === 'Search' ? <SearchPanel openFile={openFile} report={report} />
             : module === 'Literature' && bibtexOpen ? <BibtexLibrary back={() => setBibtexOpen(false)} refresh={refresh} openPaper={id => {
               const paper = papers.find(item => item.id === id)
@@ -707,7 +783,7 @@ function App() {
             </section>
             : module === 'Tasks' ? <TaskBoard tasks={tasks} view={taskView} setView={setTaskView} calendar={calendar} dirty={dirty} create={() => promptEntity('Tasks', taskView === 'Calendar' ? calendarDay : undefined)} openFile={openFile} report={report} reload={async () => setTasks(await call<Task[]>('list_tasks'))} />
             : module === 'Code & Projects' ? <section className="module-content">
-              <header><h1>Code &amp; Projects</h1><button className="primary" onClick={newProject}><Plus /> New project</button></header>
+              <header><h1>Code &amp; Projects</h1>{selectedProject&&selectedProject!=='@projects'&&<button onClick={()=>showGraph('local','projects/'+selectedProject+'/project.yaml')}>Local graph</button>}<button className="primary" onClick={newProject}><Plus /> New project</button></header>
               <select aria-label="Browse project" value={selectedProject} onChange={event => setSelectedProject(event.target.value)}>
                 <option value="">Workspace code</option><option value="@projects">Existing project records</option>
                 {projects.map(project => <option key={project.folder} value={project.folder}>{project.title}</option>)}
@@ -958,7 +1034,7 @@ function TaskBoard({ tasks, view, setView, calendar, dirty, create, openFile, re
   </section>
 }
 
-function GitPanel({ report, unsaved, generation }: { report: (value: unknown) => void; unsaved: boolean; generation: number }) {
+function GitPanel({ snapshot,report, unsaved, generation }: { snapshot:()=>void; report: (value: unknown) => void; unsaved: boolean; generation: number }) {
   const [status, setStatus] = useState('')
   const [view, setView] = useState('')
   const [message, setMessage] = useState('')
@@ -990,7 +1066,7 @@ function GitPanel({ report, unsaved, generation }: { report: (value: unknown) =>
     finally { setBusy(false) }
   }
   useEffect(() => { if (trusted && !busy) void action('status') }, [generation, trusted])
-  return <section className="module-content git"><header><h1>Source control</h1>{trusted && <button disabled={busy} onClick={() => void action('status')}>Refresh status</button>}</header>
+  return <section className="module-content git"><header><h1>Source control</h1><button onClick={snapshot}>Research snapshots</button>{trusted && <button disabled={busy} onClick={() => void action('status')}>Refresh status</button>}</header>
     {!trusted ? <div><p>Git can use repository configuration and installed helpers. Enable it for a repository you trust.</p><button className="primary" onClick={() => setTrusted(true)}><GitBranch /> Enable Git for this workspace session</button></div> : <>
       <div className="toolbar">
         <button disabled={busy} onClick={() => void action('init')}>Initialize Git</button>

@@ -1,0 +1,298 @@
+.planning,
+.plan-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: 0.6rem;
+  overflow: auto;
+}
+.planning {
+  padding: 0.8rem;
+  background: var(--canvas);
+}
+.plan-full {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+}
+.plan-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.38rem;
+  flex-wrap: wrap;
+}
+.plan-tools select,
+.plan-tools input {
+  max-width: 16rem;
+}
+.plan-tools input[type='number'] {
+  width: 5rem;
+}
+.planning button,
+.planning select,
+.planning input {
+  font-size: 0.9rem;
+}
+.planning button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.plan-body,
+.snapshot-form,
+.restore {
+  display: flex;
+  flex: 1;
+  gap: 0.65rem;
+  min-height: 0;
+  overflow: auto;
+}
+.plan-inspector,
+.snapshot-form section,
+.history-summary {
+  background: var(--surface);
+  padding: 0.9rem;
+  overflow: auto;
+  min-width: 0;
+}
+.plan-inspector {
+  width: min(310px, 35%);
+  resize: horizontal;
+  max-width: 65%;
+  min-width: 180px;
+}
+.plan-inspector label,
+.snapshot-form label {
+  display: grid;
+  gap: 0.25rem;
+  margin-bottom: 0.65rem;
+  text-transform: capitalize;
+}
+.plan-inspector button,
+.snap-timeline button,
+.plan-list button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  justify-content: start;
+  max-width: 100%;
+}
+.plan-inspector > * {
+  max-width: 100%;
+  margin-bottom: 0.4rem;
+}
+.snapshot-form section,
+.history-summary,
+.restore pre {
+  flex: 1;
+}
+.planning pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  max-width: 100%;
+}
+.history-banner,
+.plan-warning {
+  background: var(--sidebar);
+  border-left: 4px solid #d49038;
+  padding: 0.7rem;
+  overflow-wrap: anywhere;
+}
+.snap-timeline button,
+.plan-list button,
+.metric {
+  display: flex;
+  width: 100%;
+  padding: 0.8rem;
+  align-items: start;
+  gap: 0.35rem;
+}
+.snap-timeline button {
+  flex-direction: column;
+  border-left: 3px solid var(--accent);
+}
+.stat-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+}
+.stat-strip span {
+  padding: 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.metric meter {
+  flex: 1;
+}
+.timeline {
+  overflow: auto;
+  flex: 1;
+  min-height: 200px;
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  isolation: isolate;
+}
+.time-header {
+  position: sticky;
+  top: 0;
+  height: 40px;
+  background: var(--sidebar);
+  z-index: 4;
+}
+.time-header strong,
+.time-name {
+  position: sticky;
+  left: 0;
+  width: 220px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  z-index: 3;
+  background: var(--sidebar);
+  border-right: 1px solid var(--line);
+  padding-left: 0.5rem;
+}
+.time-header div,
+.time-header span,
+.time-lines,
+.time-row,
+.today-line,
+.time-bar,
+.time-actual,
+.time-snap,
+.time-base,
+.time-preview {
+  position: absolute;
+}
+.time-header div {
+  top: 0;
+}
+.time-header span {
+  border-left: 1px solid var(--line);
+  padding: 9px 4px;
+  white-space: nowrap;
+  pointer-events: none;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.time-row {
+  height: 40px;
+  left: 0;
+  right: 0;
+  border-bottom: 1px solid var(--line);
+}
+.time-row.chosen,
+.chosen .time-name {
+  background: var(--hover);
+}
+.time-name button {
+  display: block;
+  border: none;
+  background: transparent;
+  padding: 0.15rem 0.35rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+  min-width: 0;
+}
+.time-name button:first-child:not(:only-child) {
+  flex: none;
+}
+.timeline .time-bar {
+  top: 11px;
+  height: 16px;
+  min-height: 0;
+  min-width: 0;
+  border: none;
+  border-radius: 4px;
+  cursor: grab;
+  padding: 0;
+  touch-action: none;
+  overflow: hidden;
+}
+.time-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: #0004;
+  pointer-events: none;
+}
+.time-bar b {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: #0002;
+  cursor: ew-resize;
+}
+.time-bar b:first-of-type {
+  left: 0;
+}
+.time-bar b:last-of-type {
+  right: 0;
+}
+.timeline .diamond {
+  transform: translateX(-6px) rotate(45deg);
+  width: 14px !important;
+  height: 14px;
+  border-radius: 1px;
+}
+.timeline .critical {
+  outline: 2px solid #dc8437;
+}
+.time-lines {
+  pointer-events: none;
+  opacity: 0.8;
+  overflow: visible;
+}
+.today-line {
+  width: 2px;
+  top: 40px;
+  bottom: 0;
+  background: #c85c63;
+  pointer-events: none;
+}
+.time-preview {
+  top: 26px;
+  z-index: 5;
+  background: var(--surface);
+  white-space: nowrap;
+}
+.time-base,
+.time-actual {
+  height: 4px;
+  background: #959ba4;
+  top: 29px;
+}
+.time-actual {
+  top: 34px;
+  background: #38ac68;
+}
+.time-snap {
+  padding: 0 0.2rem;
+  top: 4px;
+  color: var(--accent);
+}
+.planning .kg-surface {
+  min-height: 240px;
+}
+.planning .kg-surface {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--surface);
+}
+.planning .kg-canvas {
+  position: absolute;
+  inset: 0;
+}
+.planning .kg-tip {
+  position: absolute;
+  bottom: 0.5rem;
+  left: 0.5rem;
+  pointer-events: none;
+}

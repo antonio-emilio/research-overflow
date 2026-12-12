@@ -237,6 +237,7 @@ async fn save_file(
     }
     if ![
         "knowledge/",
+        "roadmaps/",
         "journal/",
         "tasks/",
         "projects/",
@@ -906,6 +907,8 @@ pub fn run() {
         .manage(Session::default())
         .invoke_handler(tauri::generate_handler![
             select_workspace,
+            graph_scan, graph_save, graph_export, graph_revision,
+            plan_write, research_history, historical_blob,
             recent_workspaces,
             generation,
             files,
@@ -952,4 +955,270 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("Research Studio could not start");
+}
+
+const GRAPH_FILE: &str = "knowledge/graph.json";
+
+#[tauri::command]
+async fn graph_scan(
+    app: AppHandle,
+    session: State<'_, Session>,
+    known: std::collections::HashMap<String, String>,
+) -> Result<(crate::graph::Delta, Option<Document>)> {
+    let active = session.active()?;
+    let local = project_links(&app, &active)?;
+    background(move || {
+        let root = &active.root;
+        let doc = if ws::resolve(root, GRAPH_FILE)?.try_exists().map_err(error)? {
+            Some(ws::read(root, GRAPH_FILE)?)
+        } else {
+            None
+        };
+        Ok((crate::graph::scan(root, &local, known)?, doc))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn graph_save(
+    session: State<'_, Session>,
+    text: String,
+    revision: Option<String>,
+) -> Result<String> {
+    let active = session.active()?;
+    background(move || {
+        if text.len() > 16 * 1024 * 1024 {
+            return Err("Graph metadata exceeds 16 MiB.".into());
+        }
+        serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&text).map_err(error)?;
+        ws::write(
+            &active.root,
+            GRAPH_FILE,
+            text.as_bytes(),
+            revision.as_deref(),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn graph_export(app: AppHandle, extension: String, bytes: Vec<u8>) -> Result<Option<String>> {
+    if !["png", "svg", "json", "csv", "graphml", "gexf", "md", "pdf", "html"].contains(&extension.as_str()) {
+        return Err("Invalid export format".into());
+    }
+    background(move || {
+        let Some(file) = app
+            .dialog()
+            .file()
+            .set_file_name(format!("research-graph.{extension}"))
+            .add_filter("Graph export", &[&extension])
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        let path = file.into_path().map_err(error)?;
+        if path.extension().and_then(|v| v.to_str()) != Some(&extension) {
+            return Err(format!("Choose a .{extension} file"));
+        }
+        let mut temp = tempfile::NamedTempFile::new_in(path.parent().ok_or("Invalid destination")?)
+            .map_err(error)?;
+        temp.write_all(&bytes).map_err(error)?;
+        temp.persist(&path).map_err(error)?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn graph_revision(
+    app: AppHandle,
+    session: State<'_, Session>,
+    folder: Option<String>,
+    hash: String,
+    file: Option<String>,
+) -> Result<String> {
+    let active = session.active()?;
+    let local = project_links(&app, &active)?;
+    background(move || {
+        let root = if let Some(folder) = folder {
+            crate::projects::source_root(&active.root, &local, &folder)?
+        } else {
+            active.root.clone()
+        };
+        git::revision_text(&root, &hash, file.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn plan_write(
+    session: State<'_, Session>,
+    id: String,
+    baseline: Option<String>,
+    text: String,
+    revision: Option<String>,
+) -> Result<String> {
+    let active = session.active()?;
+    background(move || {
+        let id = uuid::Uuid::parse_str(&id).map_err(error)?;
+        let path = if let Some(key) = baseline {
+            if revision.is_some() {
+                return Err("Baselines are immutable.".into());
+            }
+            format!(
+                "roadmaps/{id}/baselines/{}.json",
+                uuid::Uuid::parse_str(&key).map_err(error)?
+            )
+        } else {
+            format!("roadmaps/{id}/plan.json")
+        };
+        let value: serde_json::Value = serde_json::from_str(&text).map_err(error)?;
+        if text.len() > 16 * 1024 * 1024
+            || value["id"] != id.to_string()
+            || !value["items"].is_array()
+        {
+            return Err("Invalid roadmap".into());
+        }
+        ws::write(&active.root, &path, text.as_bytes(), revision.as_deref())
+    })
+    .await
+}
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+enum HistoryAction {
+    Sync {
+        tag: String,
+        operation: String,
+        approval: Option<String>,
+    },
+    Catalog,
+    Review,
+    Create {
+        item: crate::history::Snapshot,
+    },
+    Tree {
+        hash: String,
+    },
+    Compare {
+        left: String,
+        right: String,
+    },
+    Restore {
+        hash: String,
+        path: String,
+        expected: Option<String>,
+    },
+    Verify {
+        item: crate::history::Snapshot,
+        offset: usize,
+    },
+    Archive {
+        tag: String,
+    },
+    VerifyArchive,
+    Branch {
+        hash: String,
+        name: String,
+    },
+    ExportFile {
+        hash: String,
+        path: String,
+    },
+}
+#[tauri::command]
+async fn research_history(
+    app: AppHandle,
+    session: State<'_, Session>,
+    request: HistoryAction,
+) -> Result<serde_json::Value> {
+    use crate::history as h;
+    use serde_json::{json, Value};
+    let active = session.active()?;
+    let root = &active.root;
+    let local = project_links(&app, &active)?;
+    let root = root.clone();
+    background(move || match request {
+        HistoryAction::Sync {
+            tag,
+            operation,
+            approval,
+        } => Ok(json!(h::sync(
+            &root,
+            &tag,
+            &operation,
+            approval.as_deref()
+        )?)),
+        HistoryAction::Catalog => Ok(json!(h::catalog(&root)?)),
+        HistoryAction::Review => h::review(&root, &local),
+        HistoryAction::Create { item } => Ok(json!(h::create(&root, item)?)),
+        HistoryAction::Tree { hash } => Ok(json!(h::tree(&root, &hash, true)?)),
+        HistoryAction::Compare { left, right } => Ok(json!(h::compare(&root, &left, &right)?)),
+        HistoryAction::Restore {
+            hash,
+            path,
+            expected,
+        } => Ok(json!(h::restore(&root, &hash, &path, expected.as_deref())?)),
+        HistoryAction::Verify { item, offset } => h::verify(&root, &item, offset),
+        HistoryAction::Branch { hash, name } => {
+            let id = h::revision(&root, &hash)?;
+            git::cli(&root, &["check-ref-format", "--branch", &name])?;
+            git::cli(&root, &["branch", "--", &name, &id])?;
+            Ok(json!(name))
+        }
+        HistoryAction::Archive { tag } => {
+            let Some(path) = app
+                .dialog()
+                .file()
+                .set_file_name("research-snapshot.tar")
+                .blocking_save_file()
+            else {
+                return Ok(Value::Null);
+            };
+            let path = path.into_path().map_err(error)?;
+            h::archive(&root, &tag, &path)?;
+            Ok(json!(h::verify_archive(&path)?))
+        }
+        HistoryAction::VerifyArchive => {
+            let Some(path) = app
+                .dialog()
+                .file()
+                .add_filter("Research archive", &["tar"])
+                .blocking_pick_file()
+            else {
+                return Ok(Value::Null);
+            };
+            h::verify_archive(&path.into_path().map_err(error)?)
+        }
+        HistoryAction::ExportFile { hash, path } => {
+            let data = h::blob(&root, &hash, &path)?;
+            let Some(dest) = app
+                .dialog()
+                .file()
+                .set_file_name(path.rsplit('/').next().unwrap_or("export"))
+                .blocking_save_file()
+            else {
+                return Ok(Value::Null);
+            };
+            let dest = dest.into_path().map_err(error)?;
+            let mut temp =
+                tempfile::NamedTempFile::new_in(dest.parent().ok_or("Invalid destination")?)
+                    .map_err(error)?;
+            temp.write_all(&data).map_err(error)?;
+            temp.persist_noclobber(&dest).map_err(error)?;
+            Ok(json!(dest))
+        }
+    })
+    .await
+}
+#[tauri::command]
+async fn historical_blob(
+    session: State<'_, Session>,
+    hash: String,
+    path: String,
+) -> Result<tauri::ipc::Response> {
+    let active = session.active()?;
+    background(move || {
+        crate::history::blob(&active.root, &hash, &path).map(tauri::ipc::Response::new)
+    })
+    .await
 }

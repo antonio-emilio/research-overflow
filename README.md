@@ -13,3 +13,11 @@ This is a development release. The [implementation checklist](ROADMAP.md) record
 - [Testing](TESTING.md)
 
 To explore the supplied demonstration, copy `examples/demo-workspace` into a scratch directory and open the copy. The application creates and opens user-selected workspaces separately.
+
+## Knowledge Graph
+
+Open the graph from the activity bar or the menu above an open document. See [Knowledge Graph](KNOWLEDGE_GRAPH.md) for the workflow, file format, renderer selection and known limitations.
+
+## Research Roadmap and Research Snapshots
+
+Open **Research Roadmap** to plan a study and **Research Snapshots** to preserve a committed milestone or explore its history. See [Planning and historical research](PLANNING.md) for the workflow, file formats, safety boundaries and remaining limitations.

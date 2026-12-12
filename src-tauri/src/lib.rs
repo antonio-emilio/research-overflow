@@ -3,6 +3,8 @@ pub mod bibliography_import;
 pub mod desktop;
 pub mod diagrams;
 pub mod git;
+pub mod graph;
+pub mod history;
 pub mod index;
 #[cfg(feature = "desktop")]
 mod metadata;

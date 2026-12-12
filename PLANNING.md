@@ -1,0 +1,36 @@
+# Planning and historical research
+
+## From a research question to a preserved result
+
+1. Open **Research Roadmap**. Choose a template, start date and academic start month. Add objectives, work packages and activities. Use the inspector to set dates, acceptance criteria, priority, risks, tags and links. Save the item. Search for existing tasks and papers by title or path. After creating a task with **New task**, link it through the search field.
+2. Double-click the chart to add an item. Drag bars or their ends to propose dates. Ctrl-click to select several rows for a move. The inspector also accepts exact dates. Use **Connect on chart** to select a predecessor. Check conflicts before accepting the proposed dates. Undo and redo apply to saved edits within the current session.
+3. Choose **Baseline** before revising the schedule. Select a saved baseline to compare its gray bars with the plan and green actual dates. The report includes schedule variance. The view menu includes calendar, dependency, deadline, milestone, quarterly and academic summaries. Export the schedule as SVG, the table as CSV, the data as JSON or the report as Markdown or PDF.
+4. Mark a milestone **Completed**, save and confirm the achievement. The app then offers a snapshot. Enable Git only for a trusted repository rooted at the workspace. Check the proposed title, notes and links. A tag on an existing commit excludes all pending changes, including a just-saved milestone. To include the milestone, first commit the relevant files in Source Control or explicitly approve the option to stage and commit all eligible changes. Review unrelated files carefully. Committing and tagging are separate operations. If tagging fails after a commit, reuse that commit.
+5. In **Research Snapshots**, select a tag and open its historical workspace. Inspect files, literature, the graph and the historical plan in a separate tab. Compare another commit or the working copy. Use integrity verification before sharing. Only explicitly requested synchronization contacts the upstream. Share the tag as well as the branch and independently preserve referenced artifacts.
+
+## Data and calculations
+
+Each plan is a UTF-8 JSON document at `roadmaps/<uuid>/plan.json`. Its ordered items have UUIDs, a parent ID, ISO calendar dates, progress settings, research entity IDs and predecessor records. Separate notes live in `roadmaps/<uuid>/<item-id>.md`. Baselines in `roadmaps/<uuid>/baselines/<uuid>.json` freeze the plan with computed progress, name, reason, timestamp and optional observed Git revision. The app checks the previous file revision on save and only creates new baseline paths. Commit these files with the rest of the workspace. External edits remain possible.
+
+Activities include both dates. Milestones and deadlines are points. FS, SS, FF and SF constrain the corresponding start or finish boundaries with signed calendar-day lag. Soft links give context. Circular references are rejected. Conflict suggestions leave the decision to the researcher. The critical path highlights one longest dependency chain under these assumptions. It does not account for holidays, resource limits or multiple equally long paths. Parents retain explicit dates.
+
+Progress may be manual, derived from linked tasks marked Done, averaged across children, weighted, or based on child milestones. A shared task contributes once per aggregate traversal. Milestones require explicit completion. A baseline records a planning decision. A snapshot records a Git commit.
+
+## Git and safety
+
+Snapshot metadata is a compact JSON object following `ResearchStudio-v1 ` in an unsigned annotated tag. It stores the UUID, tag, full commit ID, creation time, author, current branch, title, category, notes, description, tags, research links and dependency observations. This avoids a second metadata commit. The catalog is reconstructed from locally available annotated tags. A clone missing tags needs an explicit fetch. An external Git user can move or delete tags. Keep independent backups.
+
+The Rust backend resolves revisions and reads Git trees and blobs with optional locks and lazy fetch disabled for historical reads. It never checks out a revision for viewing. Metadata is loaded for the selected revision and binary content is read on demand. Historical tabs have no editing or execution controls. A separate restore review can replace an existing editable Markdown file after checking its working revision. Export other files separately or create a branch for further work.
+
+Sync previews identify the tag and object and are checked again before transfer. A push can share the commit's reachable history and snapshot notes. Filename checks are advisory. Review sensitive content yourself. Do not enable Git on untrusted repositories. Local Git configuration, filters and credential helpers can affect Git operations.
+
+The TAR archive includes a manifest with SHA-256 file checksums and omissions. Verification reads the archive without extracting it. Checksums detect file changes relative to the manifest. They provide no proof of origin. This is a file export with no automated full repository recovery.
+
+## Implementation and limits
+
+The timeline uses the existing React and TypeScript stack, browser pointer capture, sticky DOM rows and SVG dependency arrows. React and the existing Cytoscape dependency are MIT licensed per their installed packages. The Rust tar crate is available under MIT or Apache-2.0. There is no commercial Gantt runtime. We considered Frappe Gantt, gantt-task-react and SVAR Gantt as integration options. We chose to own the timeline because the same component must support virtual rows, baseline and actual overlays, snapshot markers, local calendar dates and a strictly read-only historical mode. This avoids a second scheduling model. The tradeoff is maintaining gesture handling, accessibility and WebKit behavior locally. No comparative runtime benchmark of third-party widgets was performed. Date fields and buttons provide alternatives to dragging. Full keyboard and screen-reader coverage remains unverified.
+
+- Local LFS support uses the standard Git common directory and verifies SHA-256. Custom stores, remote LFS transfer, submodule contents and independent project repositories require separate handling. Missing objects and external references can prevent reproduction. Symlinks are excluded from the archive. Metadata previews are limited to 16 MiB and file materialization to 512 MiB per file.
+- Comparison uses stable indexed entities, relationships and Git changes. It cannot interpret every scientific field, binary result or changed figure. There is no visual graph overlay of two revisions. Historical graphs depend on the metadata available at that revision.
+- The timeline virtualizes visible rows. Git operations run in background commands and verification stops between batches. Reopening a revision can rebuild its index. Large comparisons, report formatting and evolution summaries may still use substantial memory or UI time. PDF reports use rendered pages. Risk records and academic periods use the shared item model and start month.
+- See [Testing](TESTING.md) for the workloads exercised. No claim is made about remote service availability or complete reproducibility.
