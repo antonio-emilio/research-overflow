@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { createRoot } from 'react-dom/client'
 import { useGraph } from './graph/useGraph'
 import type { Entity } from './graph/model'
@@ -1102,4 +1103,8 @@ function GitPanel({ snapshot,report, unsaved, generation }: { snapshot:()=>void;
   </section>
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
+const Preview = lazy(() => import('./latex/Preview'))
+const isPreview = '__TAURI_INTERNALS__' in window && getCurrentWindow().label.startsWith('preview-')
+createRoot(document.getElementById('root')!).render(
+  isPreview ? <Suspense fallback={null}><Preview /></Suspense> : <App />,
+)

@@ -1,0 +1,6 @@
+{
+  "identifier": "latex-preview",
+  "description": "Exchange PDF preview state and SyncTeX positions between local windows.",
+  "windows": ["main", "preview-*"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:event:allow-emit-to"]
+}

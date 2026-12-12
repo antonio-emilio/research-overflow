@@ -905,10 +905,17 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Session::default())
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                for (label, preview) in window.app_handle().webview_windows() {
+                    if label.starts_with("preview-") { let _ = preview.destroy(); }
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             select_workspace,
             graph_scan, graph_save, graph_export, graph_revision,
-            plan_write, research_history, historical_blob, latex_action, latex_binary,
+            plan_write, research_history, historical_blob, latex_action, latex_binary, preview_window,
             recent_workspaces,
             generation,
             files,
@@ -1306,4 +1313,43 @@ async fn latex_action(
  _=>Err("Unknown manuscript operation".into())
  }
  }).await
+}
+
+#[tauri::command]
+async fn preview_window(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    action: String,
+    session_id: String,
+    title: Option<String>,
+) -> Result<()> {
+    use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+    let label = format!("preview-{}", uuid::Uuid::parse_str(&session_id).map_err(error)?);
+    if window.label() != "main" && (window.label() != label || action != "dock") {
+        return Err("Invalid preview window".into());
+    }
+    if action == "dock" {
+        if let Some(preview) = app.get_webview_window(&label) {
+            preview.destroy().map_err(error)?;
+        }
+        return Ok(());
+    }
+    if action == "editor" {
+        return window.set_focus().map_err(error);
+    }
+    if action != "open" {
+        return Err("Unknown preview action".into());
+    }
+    let preview = WebviewWindowBuilder::new(&app, &label, WebviewUrl::default())
+        .title(format!("{} — PDF · Research Studio", title.unwrap_or_default()))
+        .inner_size(900., 900.)
+        .min_inner_size(420., 360.)
+        .build()
+        .map_err(error)?;
+    preview.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            let _ = app.emit_to("main", &label, "closed");
+        }
+    });
+    Ok(())
 }

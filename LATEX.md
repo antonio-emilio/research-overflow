@@ -27,6 +27,12 @@ For a system-managed installation on Ubuntu or Debian, review the suggested pack
 8. Choose manual builds, on save or after idle. Automatic compilation starts disabled for every new session. Each build saves changes, starts clean, then runs the selected engine, BibTeX or Biber and MakeIndex when detected, and two more TeX passes. Draft uses a single pass. Stop cancels the active job. Check Problems and Log. Click file-line errors, use the PDF arrow for forward SyncTeX and double-click the PDF to return to source.
 9. Run a final compile after all edits. **Submission → Preserve PDF and build record** writes archived-outputs/<build-id>/submission.pdf and build.json. Review the Git changes, commit and use **Snapshot** for a historical tag. Historical tabs display committed files and PDFs without executing the compiler. Neither saving nor compiling commits, pushes or shares research.
 
+## Using a second monitor
+
+After a successful build, select **Detach PDF** beside the compilation mode. Drag the new window to your second display and resize or maximize it independently. The manuscript editor uses the space freed by the preview. Each manuscript has its own preview window.
+
+The detached PDF follows successful manual and automatic builds. A failed build leaves the last successful PDF visible. Use the source toolbar’s PDF arrow or double-click the PDF for SyncTeX after a successful build. Select **Dock PDF** in either window or close the preview to restore the previous layout, page and zoom. Closing the manuscript also closes its preview.
+
 ## Portability
 
 Export **Overleaf ZIP** for a filtered source tree or **Full source ZIP** for all project files. Inspect full exports before use because they can include imported scripts. **Submission ZIP** includes the filtered source, submission.pdf, build.json and generated bibliography output when available. Source hashes are checked before packaging. Export to a new path outside the source folder. The manifest records SHA-256 hashes, engine version, pass sequence, root document and build time. It does not freeze system fonts or every TeX package.

@@ -13,7 +13,8 @@ type Mark = {
   text: string; comment: string; date: string; rectangles: [number, number, number, number][]
   color?: HighlightColor
 }
-type Props = { compiled?:{id:string;token:string;point?:{page:number,x:number,y:number};reverse:(page:number,x:number,y:number)=>void}; historical?:{hash:string;annotations:string}; connections:(id:string)=>number; jump?:{id:string;page:number}; graph:(id:string,action:string,passage?:string)=>void; path: string; paper?: Paper; onPage?: (page: number) => void; report: (message: unknown) => void
+export type ReadingView = { page: number; zoom: number; fit: 'width' | 'page' | null; turns: number }
+type Props = { compiled?:{initial?:ReadingView;remember?:(view:ReadingView)=>void;id:string;token:string;point?:{page:number,x:number,y:number};reverse:(page:number,x:number,y:number)=>void}; historical?:{hash:string;annotations:string}; connections:(id:string)=>number; jump?:{id:string;page:number}; graph:(id:string,action:string,passage?:string)=>void; path: string; paper?: Paper; onPage?: (page: number) => void; report: (message: unknown) => void
   preferences?: ReadingPreferences; editColors?: () => void; onNotesDirty?: (dirty: boolean) => void; saveRequest?: number }
 type PageFrame = {
   key: string
@@ -36,10 +37,10 @@ function rotateRectangle(rect: Mark['rectangles'][number], turns: number): Mark[
 
 export function Reader({ compiled,historical,connections,jump, graph, path, paper, onPage, report, preferences = emptyReading, editColors, onNotesDirty, saveRequest }: Props) {
   const [source, setSource] = useState<{ bytes: Uint8Array; checksum: string; pdf: PDFDocumentProxy }>()
-  const [page, setPage] = useState(paper?.page ?? 1)
-  const [zoom, setZoom] = useState(1)
-  const [turns, setTurns] = useState(0)
-  const [fit, setFit] = useState<'width' | 'page' | null>(compiled?'width':null)
+  const [page, setPage] = useState(compiled?.initial?.page ?? paper?.page ?? 1)
+  const [zoom, setZoom] = useState(compiled?.initial?.zoom ?? 1)
+  const [turns, setTurns] = useState(compiled?.initial?.turns ?? 0)
+  const [fit, setFit] = useState<'width' | 'page' | null>(compiled?.initial ? compiled.initial.fit : compiled ? 'width' : null)
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 })
   const [frame, setFrame] = useState<PageFrame>()
   const [pageError, setPageError] = useState('')
@@ -61,6 +62,11 @@ export function Reader({ compiled,historical,connections,jump, graph, path, pape
   const pageLayers = useRef<HTMLDivElement>(null)
   const scrollBox = useRef<HTMLDivElement>(null)
   const currentPage = useRef(page)
+  const remember = compiled?.remember
+  useEffect(() => {
+    currentPage.current = page
+    remember?.({page, zoom, fit, turns})
+  }, [remember, page, zoom, fit, turns])
   const activeSearch = useRef(0)
   const pageWrite = useRef(Promise.resolve())
   const fitWidth = fit ? viewportSize.width : 0

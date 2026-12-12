@@ -93,6 +93,28 @@ button('Submission')
 button('Preserve PDF and build record')
 wait(lambda:list(metadata.parent.glob('archived-outputs/*/submission.pdf')))
 print('Review, task, preservation passed',flush=True)
+click('.lt-pdf button[title="Zoom in"]')
+wait(lambda:shown('115%'))
+main_handle=request(session+'/window')
+button('Detach PDF')
+wait(lambda:shown('Dock PDF'))
+assert not js("return !!document.querySelector('.lt-pdf')")
+assert js("return !!document.querySelector('.lt-pages.Source')")
+def preview_handle():
+    return next((w for w in request(session+'/window/handles') if w!=main_handle),None)
+def switch(handle):
+    request(session+'/window',{'handle':handle})
+detached=preview_handle()
+print('Preview window opened',detached,flush=True)
+if detached:
+    switch(detached)
+    wait(lambda:js("return !!document.querySelector('.lt-detached canvas')"))
+    assert text_in('.reader','115%')
+    click('.reader button[title="Zoom in"]')
+    wait(lambda:text_in('.reader','130%'))
+    switch(main_handle)
+else:
+    assert 'Local paper' in subprocess.check_output(['xwininfo','-root','-tree'],text=True)
 field('select[aria-label="Automatic compilation"]','On idle','change')
 place()
 cm(r"v.dispatch({changes:{from:v.state.selection.main.head,insert:' Additional result. '}})")
@@ -103,3 +125,43 @@ assert not shown('Build failed')
 assert not js('return window.testErrors')
 print('Automatic recompilation passed',flush=True)
 
+
+if detached:
+    switch(detached)
+    wait(lambda:text_in('.textLayer','Additional result'))
+    assert text_in('.reader','130%')
+    click('.lt-detached button','Dock PDF')
+    switch(main_handle)
+else:
+    button('Dock PDF')
+wait(lambda:shown('Detach PDF'))
+wait(lambda:js("return !!document.querySelector('.lt-pdf canvas')"))
+assert shown('130%' if detached else '115%')
+button('Detach PDF')
+wait(lambda:shown('Dock PDF'))
+# WebDriver DELETE only closes the WebView. Use the window manager protocol
+# to exercise the actual GTK title-bar close on this isolated Xvfb display.
+def close_native_preview():
+    import ctypes as c
+    import re
+    x=c.CDLL('libX11.so.6')
+    x.XOpenDisplay.restype=c.c_void_p
+    display=c.c_void_p(x.XOpenDisplay(None))
+    assert display
+    tree=subprocess.check_output(['xwininfo','-root','-tree'],text=True)
+    win=re.search(r'(0x[0-9a-f]+) "Local paper .*?PDF',tree)
+    assert win,tree
+    xid=c.c_ulong(int(win[1],16))
+    event=(c.c_long*24)()
+    event[0]=33 # ClientMessage
+    event[3]=display.value
+    event[4]=xid.value
+    event[5]=x.XInternAtom(display,b'WM_PROTOCOLS',0)
+    event[6]=32
+    event[7]=x.XInternAtom(display,b'WM_DELETE_WINDOW',0)
+    assert x.XSendEvent(display,xid,0,0,c.byref(event))
+    x.XSync(display,0)
+    x.XCloseDisplay(display)
+close_native_preview()
+wait(lambda:shown('Detach PDF'))
+print('Detached preview, recompilation and docking passed',flush=True)

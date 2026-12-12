@@ -2904,7 +2904,7 @@ dependencies = [
 
 [[package]]
 name = "research-studio"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "biblatex",
  "fs2",

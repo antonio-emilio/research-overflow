@@ -365,3 +365,12 @@
   max-width: 42%;
   max-height: 170px;
 }
+.lt-detached {
+  height: 100vh;
+}
+.lt-detached .lt-pdf {
+  border: none;
+}
+.lt-detached small {
+  color: var(--muted);
+}

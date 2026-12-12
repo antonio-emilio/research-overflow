@@ -52,7 +52,7 @@ From the project root with the build environment loaded, run the following comma
 npm test
 PLAN_BENCH=1 node tests/planning.test.mjs
 cargo test --manifest-path src-tauri/Cargo.toml --no-default-features snapshot_scale -- --ignored --nocapture
-xvfb-run -a -s '-screen 0 1440x960x24' python3 tests/planning-desktop.py 'src-tauri/target/release/bundle/appimage/Research Studio_0.1.11_amd64.AppImage' src-tauri/target/local-build/sysroot/usr/bin/WebKitWebDriver
+xvfb-run -a -s '-screen 0 1440x960x24' python3 tests/planning-desktop.py 'src-tauri/target/release/bundle/appimage/Research Studio_0.1.13_amd64.AppImage' src-tauri/target/local-build/sysroot/usr/bin/WebKitWebDriver
 ```
 
 The desktop harness requires a matching WebKitWebDriver. It uses disposable application state, local test data and automatic confirmation of test dialogs. Run it only on a trusted test build. It exercises pointer drag and resize, conflict cancellation, historical PDF rendering and highlights after working files change, task links, baselines, milestone acceptance, two tagged states, historical views, comparison and cloning. The Rust workflow test additionally checks branch, staging, modified and untracked files, missing LFS content, tag collisions, restoration guards, TAR verification and a round trip through a local bare remote. No network account or real research workspace is used.
@@ -68,9 +68,11 @@ export RS_TEX="$(realpath ../TeX-Live-local)"
 npm test
 TEX_BENCH=1 node tests/latex.test.mjs
 cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --test latex -- --include-ignored --test-threads=1 --nocapture
-RS_TEST_LATEX=1 xvfb-run -a -s '-screen 0 1440x960x24' python3 tests/planning-desktop.py 'src-tauri/target/release/bundle/appimage/Research Studio_0.1.12_amd64.AppImage' src-tauri/target/local-build/sysroot/usr/bin/WebKitWebDriver
+RS_TEST_LATEX=1 xvfb-run -a -s '-screen 0 1440x960x24' python3 tests/planning-desktop.py 'src-tauri/target/release/bundle/appimage/Research Studio_0.1.13_amd64.AppImage' src-tauri/target/local-build/sysroot/usr/bin/WebKitWebDriver
 ```
 
 The UI test runs on a disposable workspace and sets the test installation explicitly in a temporary profile. It exercises the real AppImage using WebKit automation. Automatic dialog confirmation is confined to the test window. It builds an IEEE paper using a saved quotation, a library citation, a CSV experiment, a plot, a matrix, an algorithm, a cross-reference and a two-panel figure, creates a review task, preserves the output, triggers idle compilation, links the paper to a roadmap milestone and compares historical states through a clone. The Rust tests also exercise stale writes, path rejection, ZIP symlinks, independent recompilation of exported files, cancellation, timeout, blocked external input, preservation of the last good PDF, and both SyncTeX directions on a child source file.
 
 In one local run the synthetic 300-section document with 300 TikZ drawings and 4,200 citations produced 451 pages including references in 4.48 seconds. A separate JavaScript scan of 200 chapters and 4,000 citations took about 36 ms. These are single-run timings with a local TeX Live 2023 subset and warm caches. Large scanned images, custom fonts, Biber, XeLaTeX, LuaLaTeX, and other Linux distributions remain unverified.
+
+The LaTeX desktop scenario also opens a second native window under Xvfb, verifies that newly compiled text appears there, checks zoom after docking and exercises the X11 title-bar close protocol. It requires xwininfo and libX11. Physical monitor placement is a manual check.

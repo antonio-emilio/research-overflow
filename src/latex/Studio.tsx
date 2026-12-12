@@ -4,6 +4,8 @@ import {
   FolderOpen,
   Play,
   PanelLeft,
+  ExternalLink,
+  PanelRightClose,
   Save,
   Plus,
   ArrowRight,
@@ -15,6 +17,7 @@ import { EditorView } from '@codemirror/view'
 import { StreamLanguage } from '@codemirror/language'
 import type { CompletionContext } from '@codemirror/autocomplete'
 import { stex } from '@codemirror/legacy-modes/mode/stex'
+import { usePreview } from './Preview'
 import { Reader } from '../Reader'
 import { call, filename, localDay, type Document, type Entry, type Paper } from '../api'
 import type { Entity } from '../graph/model'
@@ -551,14 +554,14 @@ function Manuscript({
         ?.slice(k.length + 1)
     if (get('Page')) {
       locate({ page: Number(get('Page')), x: Number(get('x')), y: Number(get('y')) })
-      arrange('Split')
+      if (!pdfWindow.detached) arrange('Split')
     } else if (get('Input')) {
       const path = get('Input')!
         .replace(/^\/work\//, '')
         .replace(/(^|\/)\.\//g, '$1')
       if (!files.includes(path)) throw Error('No matching source file')
       await openFile(path, Number(get('Line')))
-      arrange('Split')
+      if (!pdfWindow.detached) arrange('Split')
     } else throw Error('No SyncTeX match. Recompile or choose another position.')
   }
   const rootDir = meta?.main.slice(0, meta.main.lastIndexOf('/') + 1) || ''
@@ -725,6 +728,15 @@ function Manuscript({
     update(c.file, lines.join('\n'))
     await metadata({ comments: meta!.comments.map((v, j) => (i === j ? { ...v, done: true } : v)) })
   }
+  const pdfWindow = usePreview(
+    { id, token, dark, point, status: dirty ? status + ' · Source changed' : status },
+    meta?.title || 'Manuscript',
+    (pos) => {
+      openProject(id, meta?.title)
+      run(() => sync(pos))
+    },
+    report,
+  )
   if (!meta) return <p className="empty">{error || 'Loading manuscript…'}</p>
   const problemsLog = diagnostics(log.split('--- ' + meta.engine + ' ---').at(-1)!)
   const start = build?.manifest.created
@@ -805,11 +817,24 @@ function Manuscript({
             <option key={v}>{v}</option>
           ))}
         </select>
-        <select aria-label="View" value={layout} onChange={(e) => arrange(e.target.value)}>
-          {displays.map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </select>
+        <button disabled={!build || pdfWindow.disabled} onClick={() => run(pdfWindow.toggle)}>
+          {pdfWindow.detached ? (
+            <>
+              <PanelRightClose /> Dock PDF
+            </>
+          ) : (
+            <>
+              <ExternalLink /> Detach PDF
+            </>
+          )}
+        </button>
+        {!pdfWindow.detached && (
+          <select aria-label="View" value={layout} onChange={(e) => arrange(e.target.value)}>
+            {displays.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        )}
         <button
           disabled={!build || !doc || !!stale}
           title="SyncTeX from cursor"
@@ -1010,8 +1035,8 @@ function Manuscript({
             )}
           </aside>
         )}
-        <div className={'lt-pages ' + layout}>
-          <section hidden={layout === 'PDF'} className="lt-editor">
+        <div className={'lt-pages ' + (pdfWindow.detached ? 'Source' : layout)}>
+          <section hidden={!pdfWindow.detached && layout === 'PDF'} className="lt-editor">
             <div className="lt-tabs">
               {Object.keys(buffers).map((k) => (
                 <button className={label(k)} key={k} onClick={() => pick(k)}>
@@ -1056,28 +1081,37 @@ function Manuscript({
               {file} · UTF-8 · {activeContent.trim().split(/\s+/).filter(Boolean).length} tokens
             </small>
           </section>
-          <section hidden={layout === 'Source'} className="lt-pdf">
-            {build ? (
-              <Reader
-                compiled={{ id, token, point, reverse: (page, x, y) => run(() => sync({ page, x, y })) }}
-                path={id}
-                graph={() => {}}
-                connections={() => 0}
-                report={report}
-              />
-            ) : (
-              <div className="empty">
-                <FileText />
-                <h3>PDF preview</h3>Compile to preview this manuscript.
-                <p>
-                  Ctrl+Enter · Compile
-                  <br />
-                  Double-click PDF · Locate source
-                </p>
-                <button onClick={() => show('Settings')}>Compiler setup</button>
-              </div>
-            )}
-          </section>
+          {!pdfWindow.detached && (
+            <section hidden={layout === 'Source'} className="lt-pdf">
+              {build ? (
+                <Reader
+                  compiled={{
+                    id,
+                    token,
+                    initial: pdfWindow.initial,
+                    remember: pdfWindow.remember,
+                    point,
+                    reverse: (page, x, y) => run(() => sync({ page, x, y })),
+                  }}
+                  path={id}
+                  graph={() => {}}
+                  connections={() => 0}
+                  report={report}
+                />
+              ) : (
+                <div className="empty">
+                  <FileText />
+                  <h3>PDF preview</h3>Compile to preview this manuscript.
+                  <p>
+                    Ctrl+Enter · Compile
+                    <br />
+                    Double-click PDF · Locate source
+                  </p>
+                  <button onClick={() => show('Settings')}>Compiler setup</button>
+                </div>
+              )}
+            </section>
+          )}
         </div>
       </div>
       {panelHead}
