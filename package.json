@@ -1,7 +1,7 @@
 {
   "name": "research-studio",
   "version": "1.0.0",
-  "description": "A Linux desktop workspace for reading papers, planning research and writing manuscripts.",
+  "description": "A Linux and Windows desktop workspace for reading papers, planning research and writing manuscripts.",
   "license": "MIT",
   "repository": {
     "type": "git",

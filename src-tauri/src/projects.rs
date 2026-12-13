@@ -204,16 +204,12 @@ pub fn create(
         format!("---\nid: {}\ntitle: {quoted_title}\ncreated: {date}\n---\n\n# {title}\n\n## Objectives\n\n## Repository and environment\n\n## Milestones\n", data.id)
     };
     write_new(staging.path(), "README.md", note.as_bytes())?;
-    fs::File::open(staging.path())
-        .and_then(|file| file.sync_all())
-        .map_err(error)?;
+    ws::sync_directory(staging.path())?;
     if destination.try_exists().map_err(error)? {
         return Err("A project folder already exists at this location.".into());
     }
     fs::rename(staging.path(), &destination).map_err(error)?;
-    fs::File::open(base)
-        .and_then(|file| file.sync_all())
-        .map_err(error)?;
+    ws::sync_directory(base)?;
     Ok(data)
 }
 

@@ -1,11 +1,22 @@
+#[cfg(unix)]
+use std::{os::unix::process::CommandExt, process::Stdio};
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::{binary, system_runtime};
+#[cfg(windows)]
+use windows::{execute, sandbox};
+#[cfg(unix)]
+pub fn system_runtime() -> PathBuf {
+    PathBuf::from("/usr")
+}
 use crate::workspace::{self as ws, error, Result};
 use serde_json::{json, Value};
 use std::{
     fs,
     io::{Read, Write},
-    os::unix::process::CommandExt,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
     sync::{
         atomic::{AtomicBool, Ordering},
         Mutex,
@@ -95,6 +106,9 @@ fn files(base: &Path) -> Result<Vec<String>> {
     {
         let e = e.map_err(error)?;
         let meta = e.metadata().map_err(error)?;
+        if ws::link(&meta) {
+            return Err("Project links are unsupported".into());
+        }
         if meta.is_dir() {
             continue;
         }
@@ -106,8 +120,9 @@ fn files(base: &Path) -> Result<Vec<String>> {
             .strip_prefix(base)
             .map_err(error)?
             .to_str()
-            .ok_or("Use UTF-8 filenames")?;
-        safe(name)?;
+            .ok_or("Use UTF-8 filenames")?
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        safe(&name)?;
         total += meta.len();
         if out.len() >= 10000 || total > LIMIT || meta.len() > 128 * MB {
             return Err("Project exceeds file or size limits".into());
@@ -332,9 +347,11 @@ const TOOLS: [&str; 12] = [
     "tectonic",
     "makeindex",
 ];
-fn binary(runtime: &Path, tool: &str) -> PathBuf {
+#[cfg(unix)]
+pub fn binary(runtime: &Path, tool: &str) -> PathBuf {
     runtime.join("bin").join(tool)
 }
+#[cfg(unix)]
 fn sandbox(
     runtime: &Path,
     work: &Path,
@@ -457,6 +474,7 @@ static CANCEL: AtomicBool = AtomicBool::new(false);
 pub fn cancel() {
     CANCEL.store(true, Ordering::SeqCst);
 }
+#[cfg(unix)]
 fn execute(
     mut cmd: Command,
     work: &Path,
@@ -524,7 +542,8 @@ pub fn detect(runtime: &Path) -> Result<Value> {
                 temp.path(),
                 Instant::now() + Duration::from_secs(6),
                 false,
-            )?;
+            )
+            .unwrap_or_else(|e| (false, e));
             tools.insert(
                 name.into(),
                 json!({"ok":ok,"path":bin,"version":message.lines().next().unwrap_or("")}),
@@ -533,7 +552,9 @@ pub fn detect(runtime: &Path) -> Result<Value> {
             tools.insert(name.into(), Value::Null);
         }
     }
-    Ok(json!({"tools":tools,"runtime":runtime,"sandbox":Path::new("/usr/bin/bwrap").is_file()}))
+    Ok(
+        json!({"tools":tools,"runtime":runtime,"sandbox":cfg!(windows)||Path::new("/usr/bin/bwrap").is_file(),"isolation":if cfg!(windows){"Windows AppContainer"}else{"Bubblewrap"}}),
+    )
 }
 
 struct Build {
@@ -625,7 +646,7 @@ pub fn compile(root: &Path, id: &str, runtime: &Path, req: &Value) -> Result<Val
         dir,
         relative: main.into(),
         runtime: runtime.into(),
-        manifest: json!({"token":uuid::Uuid::new_v4().to_string(),"source":hashes,"engine":engine,"main":main,"created":now(),"policy":"bubblewrap / no shell escape"}),
+        manifest: json!({"token":uuid::Uuid::new_v4().to_string(),"source":hashes,"engine":engine,"main":main,"created":now(),"policy":if cfg!(windows){"AppContainer + Job Object / no shell escape"}else{"bubblewrap / no shell escape"}}),
     };
     for ext in ["pdf", "synctex.gz", "aux", "bcf", "idx", "log"] {
         let path = b.folder().join(b.name(ext));

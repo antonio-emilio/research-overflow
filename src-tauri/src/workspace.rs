@@ -89,6 +89,42 @@ pub fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
+// Windows cannot flush a directory using an ordinary File handle.
+// The file itself is flushed before the atomic replacement on both systems.
+pub(crate) fn sync_directory(path: impl AsRef<Path>) -> Result<()> {
+    #[cfg(unix)]
+    fs::File::open(path)
+        .and_then(|dir| dir.sync_all())
+        .map_err(error)?;
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
+
+pub(crate) fn link(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return true;
+        }
+    }
+    meta.file_type().is_symlink()
+}
+
+#[cfg(windows)]
+fn windows_component(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let stem = lower.split('.').next().unwrap().trim_end();
+    !lower.ends_with(['.', ' '])
+        && !lower.contains([':', '<', '>', '"', '|', '?', '*'])
+        && !matches!(lower.as_str(), ".git" | ".researchstudio-cache")
+        && !matches!(stem, "con" | "aux" | "prn" | "nul" | "conin$" | "conout$")
+        && !((stem.starts_with("com") || stem.starts_with("lpt"))
+            && stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit())
+}
+
 pub fn resolve(root: &Path, relative: &str) -> Result<PathBuf> {
     if relative.is_empty() {
         return Err("A relative workspace path is required.".into());
@@ -101,9 +137,13 @@ pub fn resolve(root: &Path, relative: &str) -> Result<PathBuf> {
         if name == ".git" || name == ".researchstudio-cache" {
             return Err("This path is reserved.".into());
         }
+        #[cfg(windows)]
+        if !windows_component(&name.to_string_lossy()) {
+            return Err("Invalid Windows file name".into());
+        }
         current.push(name);
         match fs::symlink_metadata(&current) {
-            Ok(meta) if meta.file_type().is_symlink() => {
+            Ok(meta) if link(&meta) => {
                 return Err("Symbolic links are outside the workspace file API.".into())
             }
             Ok(meta) if !meta.is_file() && !meta.is_dir() => {
@@ -120,7 +160,7 @@ pub fn resolve(root: &Path, relative: &str) -> Result<PathBuf> {
 pub(crate) fn cache_directory(root: &Path) -> Result<PathBuf> {
     let directory = root.join(".researchstudio-cache");
     match fs::symlink_metadata(&directory) {
-        Ok(meta) if !meta.is_dir() => return Err("Invalid cache directory.".into()),
+        Ok(meta) if link(&meta) || !meta.is_dir() => return Err("Invalid cache directory.".into()),
         Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => match fs::create_dir(&directory) {
             Ok(()) => {}
@@ -224,9 +264,7 @@ pub(crate) fn write_locked(
     } else {
         temp.persist_noclobber(&path).map_err(error)?;
     }
-    fs::File::open(parent)
-        .and_then(|dir| dir.sync_all())
-        .map_err(error)?;
+    sync_directory(parent)?;
     Ok(revision)
 }
 
@@ -333,7 +371,7 @@ pub fn entries(root: &Path) -> Result<Vec<Entry>> {
             continue;
         };
         output.push(Entry {
-            path: path.to_owned(),
+            path: path.replace(std::path::MAIN_SEPARATOR, "/"),
             size: item.metadata().map_err(error)?.len(),
         });
     }
@@ -491,13 +529,9 @@ pub fn import_pdf(
         file.write_all(&bytes).map_err(error)?;
         file.sync_all().map_err(error)?;
     }
-    fs::File::open(staging.path())
-        .and_then(|dir| dir.sync_all())
-        .map_err(error)?;
+    sync_directory(staging.path())?;
     fs::rename(staging.path(), folder.join(id)).map_err(error)?;
-    fs::File::open(folder)
-        .and_then(|dir| dir.sync_all())
-        .map_err(error)?;
+    sync_directory(folder)?;
     Ok(paper)
 }
 
@@ -598,4 +632,13 @@ fn format_bibliography(papers: Vec<Paper>) -> String {
             entry
         })
         .collect()
+}
+
+#[cfg(windows)]
+pub(crate) fn native_path(path: &Path) -> PathBuf {
+    let value = path.to_string_lossy();
+    if let Some(network) = value.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{network}"));
+    }
+    PathBuf::from(value.strip_prefix(r"\\?\").unwrap_or(&value))
 }

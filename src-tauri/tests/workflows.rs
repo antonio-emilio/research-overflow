@@ -79,6 +79,7 @@ fn workspace_commit_clone_and_rebuild() {
 fn path_validation_rejects_parent_reserved_symlink_and_absolute_paths() {
     let sandbox = tempfile::tempdir().unwrap();
     let root = sandbox.path();
+    #[cfg(unix)]
     std::os::unix::fs::symlink("/tmp", root.join("linked")).unwrap();
     for path in [
         "",
@@ -86,7 +87,14 @@ fn path_validation_rejects_parent_reserved_symlink_and_absolute_paths() {
         "/etc/passwd",
         ".git/config",
         ".researchstudio-cache/index",
+        #[cfg(unix)]
         "linked/file",
+        #[cfg(windows)]
+        ".Git/config",
+        #[cfg(windows)]
+        "knowledge/file.md:stream",
+        #[cfg(windows)]
+        "con.txt",
         "knowledge/../../file",
     ] {
         assert!(ws::resolve(root, path).is_err(), "{path}");

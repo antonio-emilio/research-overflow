@@ -3,6 +3,11 @@ use std::{path::Path, process::Command};
 
 pub(crate) fn command(root: &Path) -> Command {
     let mut command = Command::new("git");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
     for (key, _) in std::env::vars_os() {
         if key.to_string_lossy().starts_with("GIT_") && key != "GIT_SSH_AUTH_SOCK" {
             command.env_remove(key);
@@ -51,6 +56,10 @@ pub(crate) fn clone_repository(parent: &Path, destination: &str, remote: &str) -
     }) {
         return Err("Use an SSH agent or Git credential helper for authentication.".into());
     }
+    #[cfg(windows)]
+    let local = workspace::native_path(Path::new(remote));
+    #[cfg(windows)]
+    let remote = local.to_str().ok_or("Invalid repository path")?;
     cli(parent, &["clone", "--no-local", "--", remote, destination])
         .map_err(|cause| format!("Could not clone the repository: {cause}"))?;
     Ok(())
@@ -72,7 +81,7 @@ pub fn clone_workspace(
     {
         return Err("Enter a repository and a new workspace folder name.".into());
     }
-    let destination = parent.join(folder);
+    let destination = resolve(parent, folder)?;
     if destination.symlink_metadata().is_ok() {
         return Err("The destination folder already exists.".into());
     }
@@ -186,7 +195,9 @@ pub fn run(root: &Path, action: &str, argument: &str) -> Result<String> {
         return cli(root, &["init", "--initial-branch=main"]);
     }
     let top = cli(root, &["rev-parse", "--show-toplevel"])?;
-    if Path::new(top.trim_end()).canonicalize().map_err(error)? != root {
+    if Path::new(top.trim_end()).canonicalize().map_err(error)?
+        != root.canonicalize().map_err(error)?
+    {
         return Err("Initialize a repository at the workspace root.".into());
     }
     match action {
@@ -285,7 +296,10 @@ pub fn revision_text(root: &Path, hash: &str, file: Option<&str>) -> Result<Stri
     if !root.join(".git").exists() {
         return Err("Repository unavailable at this location.".into());
     }
-    let commit = cli(root, &["rev-parse", "--verify", &format!("{hash}^{{commit}}")])?;
+    let commit = cli(
+        root,
+        &["rev-parse", "--verify", &format!("{hash}^{{commit}}")],
+    )?;
     let commit = commit.trim();
     if let Some(path) = file {
         resolve(root, path)?;

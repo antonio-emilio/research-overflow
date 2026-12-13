@@ -1,0 +1,131 @@
+name: Desktop builds
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  revisions:
+    runs-on: ubuntu-24.04
+    outputs:
+      commits: ${{ steps.list.outputs.commits }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: list
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          commits="$GITHUB_SHA"
+          if [[ "$GITHUB_REF" == refs/heads/main && -n "$BEFORE" ]] && git merge-base --is-ancestor "$BEFORE" "$GITHUB_SHA"; then
+            commits=$(git rev-list --reverse --first-parent "$BEFORE..$GITHUB_SHA")
+          fi
+          echo "commits=$(printf '%s\n' "$commits" | jq -Rsc 'split("\n") | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: revisions
+    strategy:
+      fail-fast: false
+      matrix:
+        commit: ${{ fromJSON(needs.revisions.outputs.commits) }}
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_PROFILE_RELEASE_STRIP: debuginfo
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf libfuse2t64
+      - name: Prepare toolchain
+        shell: bash
+        run: |
+          rustup default stable
+          git config --global core.autocrlf false
+          git config --global init.defaultBranch main
+          npm ci
+          cargo fetch --locked --manifest-path src-tauri/Cargo.toml --target "$(rustc -vV | sed -n 's/^host: //p')"
+      - name: Test workspace and interface
+        run: npm test
+      - name: Test Windows AppContainer with pdfLaTeX
+        if: runner.os == 'Windows'
+        run: ./scripts/windows-tex-test.ps1
+      - name: Package Linux
+        if: runner.os == 'Linux'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          export RUSTFLAGS="--remap-path-prefix=$PWD=. --remap-path-prefix=$HOME=/build"
+          npm run build -- --bundles deb,appimage
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        run: |
+          $env:RUSTFLAGS = "--remap-path-prefix=$env:GITHUB_WORKSPACE=. --remap-path-prefix=$env:USERPROFILE=C:/build"
+          npm run build -- --bundles nsis,msi
+      - name: Collect packages and checksums
+        shell: bash
+        run: |
+          mkdir output
+          cd src-tauri/target/release
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            packages=(bundle/nsis/*.exe bundle/msi/*.msi)
+          else
+            packages=(bundle/appimage/*.AppImage bundle/deb/*.deb)
+          fi
+          for file in "${packages[@]}"; do
+            test -s "$file"
+            name="$(basename "$file" | tr ' ' '.')"
+            cp "$file" "../../../output/$name"
+          done
+          cd ../../../output
+          for file in *; do sha256sum "$file" > "$file.sha256"; done
+          sha256sum -c *.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ResearchStudio-${{ runner.os }}-x64-${{ matrix.commit }}
+          path: output/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ResearchStudio-*
+          merge-multiple: true
+          path: output
+      - name: Publish matching version tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(jq -r .version src-tauri/tauri.conf.json)"
+          (cd output && sha256sum -c *.sha256)
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "Research Studio $GITHUB_REF_NAME" "${flags[@]}" output/*

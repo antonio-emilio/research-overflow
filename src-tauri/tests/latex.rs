@@ -260,3 +260,39 @@ fn long_thesis() {
     );
     assert!(log.contains("[300]"));
 }
+
+#[cfg(windows)]
+#[test]
+#[ignore = "runs with a provisioned Windows TeX runtime"]
+fn windows_isolated_pdf() {
+    let env = std::env::var("RS_TEX").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let src = r"\documentclass{article}
+\begin{document}
+\ifnum\pdfshellescape=0 Isolated\else\errmessage{Shell enabled}\fi
+\input{parts/content}
+\end{document}";
+    let id = create(root, "Windows test", "Article", src, None).unwrap();
+    save(
+        root,
+        &id,
+        "parts/content.tex",
+        "Hello from a nested file.",
+        None,
+    )
+    .unwrap();
+    let res = compile(
+        root,
+        &id,
+        Path::new(&env),
+        &json!({"main":"main.tex","draft":true}),
+    )
+    .unwrap();
+    assert_eq!(res["ok"], true, "{}", res["log"]);
+    let bytes = pdf(root, &id, res["manifest"]["token"].as_str().unwrap()).unwrap();
+    assert!(bytes.starts_with(b"%PDF-"));
+    assert!(!root
+        .join(format!("publications/{id}/manuscript/main.pdf"))
+        .exists());
+}

@@ -838,26 +838,35 @@ async fn show_project_folder(
     background(move || {
         let root = crate::projects::source_root(&active.root, &local, &folder)?;
         let path = crate::projects::directory(&root, &relative)?;
-        let mut command = std::process::Command::new("xdg-open");
-        if std::env::var_os("APPIMAGE").is_some() {
-            for key in [
-                "LD_LIBRARY_PATH",
-                "GTK_PATH",
-                "GTK_IM_MODULE_FILE",
-                "GIO_MODULE_DIR",
-            ] {
-                command.env_remove(key);
-            }
+        #[cfg(windows)]
+        {
+            let explorer = PathBuf::from(std::env::var_os("SystemRoot").ok_or("Missing SystemRoot")?).join("explorer.exe");
+            std::process::Command::new(explorer).arg(crate::workspace::native_path(&path))
+                .spawn().map_err(error)?;
         }
-        let output = command
-            .arg(path)
-            .output()
-            .map_err(|cause| format!("Could not open the file manager: {cause}"))?;
-        if !output.status.success() {
-            return Err(format!(
-                "Could not open the file manager: {}",
-                String::from_utf8_lossy(&output.stderr)
-            ));
+        #[cfg(not(windows))]
+        {
+            let mut command = std::process::Command::new("xdg-open");
+            if std::env::var_os("APPIMAGE").is_some() {
+                for key in [
+                    "LD_LIBRARY_PATH",
+                    "GTK_PATH",
+                    "GTK_IM_MODULE_FILE",
+                    "GIO_MODULE_DIR",
+                ] {
+                    command.env_remove(key);
+                }
+            }
+            let output = command
+                .arg(path)
+                .output()
+                .map_err(|cause| format!("Could not open the file manager: {cause}"))?;
+            if !output.status.success() {
+                return Err(format!(
+                    "Could not open the file manager: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
         }
         Ok(())
     })
@@ -1270,14 +1279,14 @@ async fn latex_action(
  let arg=|k:&str|request[k].as_str().unwrap_or("");
  let (action,id,file,token)=(arg("action"),arg("id"),arg("file"),arg("token"));
  let settings=app.path().app_local_data_dir().map_err(error)?.join("tex-root");
- let runtime=std::fs::read_to_string(&settings).map(PathBuf::from).unwrap_or_else(|_|PathBuf::from("/usr"));
+ let runtime=std::fs::read_to_string(&settings).map(PathBuf::from).unwrap_or_else(|_|l::system_runtime());
  match action{
  "setup"|"system"=>{
- let path=if action=="system"{PathBuf::from("/usr")}else{
+ let path=if action=="system"{l::system_runtime()}else{
  let Some(dir)=app.dialog().file().blocking_pick_folder() else{return Ok(Value::Null)};
  let dir=dir.into_path().map_err(error)?.canonicalize().map_err(error)?;
- if dir.starts_with(&root)||!["pdflatex","xelatex","lualatex"].iter().any(|n|dir.join("bin").join(n).is_file()){return Err("Select a trusted TeX installation outside this workspace with a bin/ directory".into())}
- if !app.dialog().message(format!("Use {} as your trusted compiler installation? Executables in bin/ will run inside Bubblewrap. Never select downloaded project sources.",dir.display())).buttons(MessageDialogButtons::OkCancel).blocking_show(){return Ok(Value::Null)}
+ if dir.starts_with(&root)||!["pdflatex","xelatex","lualatex"].iter().any(|n|l::binary(&dir,n).is_file()){return Err("Select a trusted TeX installation outside this workspace".into())}
+ if !app.dialog().message(format!("Use {} as your trusted compiler installation? Tools will run inside the platform sandbox. Never select downloaded project sources.",dir.display())).buttons(MessageDialogButtons::OkCancel).blocking_show(){return Ok(Value::Null)}
  dir};
  std::fs::write(settings,path.to_str().ok_or("Invalid runtime path")?).map_err(error)?;
  l::detect(&path)

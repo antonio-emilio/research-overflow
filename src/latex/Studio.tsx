@@ -59,6 +59,7 @@ type Props = {
 type Environment = {
   runtime: string
   sandbox: boolean
+  isolation: string
   tools: Record<string, { path: string; version: string; ok: boolean } | null>
 }
 function Setup({ report }: { report: Props['report'] }) {
@@ -98,11 +99,11 @@ function Setup({ report }: { report: Props['report'] }) {
       {info && (
         <>
           <p>
-            {info.runtime} · {info.sandbox ? 'Bubblewrap installed' : 'Bubblewrap missing'}
+            {info.runtime} · {info.isolation} {info.sandbox ? '' : 'missing'}
           </p>
           {!['pdflatex', 'lualatex', 'xelatex'].some((p) => info.tools[p]?.ok) && (
             <p className="warning">
-              No working isolated compiler. Select a trusted installation containing bin/ or install TeX Live.
+              No working isolated compiler. Select a trusted installation or install TeX Live.
               Editing and source export remain available.
             </p>
           )}
@@ -117,11 +118,17 @@ function Setup({ report }: { report: Props['report'] }) {
       )}
       <details>
         <summary>Installation and security</summary>
+        {info?.isolation === 'Windows AppContainer' ? (
+          <p>Install TeX Live or TinyTeX. Select the trusted installation folder containing bin/windows.
+          The compiler and packages must be readable by AppContainers. Only the temporary build copy
+          receives write access. MiKTeX needs preinstalled packages and may require additional setup.</p>
+        ) : <>
         <p>Debian / Ubuntu</p>
         <textarea readOnly value={install} />
         <button onClick={() => void navigator.clipboard.writeText(install).catch(report)}>
           Copy command
         </button>
+        </>}
         <p>
           Compilation uses an isolated temporary copy, without network or shell escape. Project scripts and
           latexmk recipes are ignored. The compiler, bibliography tools and SyncTeX must be in the selected
