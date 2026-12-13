@@ -42,7 +42,7 @@ Open [Desktop builds](https://github.com/antonio-emilio/researchstudio/actions/w
 2. Choose **Create workspace** and select an empty folder. To try a sample note, copy [the demo workspace](examples/demo-workspace) elsewhere and open the copy.
 3. Select **Import paper**, open a PDF and highlight a passage. Change the color labels in **Settings** to fit your reading habits.
 
-Install Git if you want version history and snapshots. Open **LaTeX Studio** to check your setup. Linux compilation uses Bubblewrap and prlimit. On Windows, select a trusted TeX Live installation or TinyTeX folder containing `bin/windows`. Install packages before compiling. MiKTeX detection is experimental.
+Install Git if you want version history and snapshots. Open **LaTeX Studio** to check your setup. Linux compilation uses Bubblewrap and prlimit. On Windows, select a trusted TeX Live installation or TinyTeX folder containing `bin/windows`. Prefer a dedicated location such as `C:\TinyTeX`. TeX may need to read the names of parent directories, so avoid placing it under private folders. Install packages before compiling. MiKTeX detection is experimental.
 
 Windows runs each compiler in a fresh AppContainer with no network capabilities and a memory-limited Job Object. The build works on a temporary copy. If Windows denies access to the compiler, use a dedicated installation with read and execute access for AppContainers. Never change permissions on your workspace or user profile. Compilation fails closed. Editing and exporting sources remain available without TeX.
 
