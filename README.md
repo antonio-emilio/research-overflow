@@ -39,7 +39,7 @@ npm ci
 npm run dev
 ```
 
-Run `npm test` before submitting changes. To build an AppImage, run `npm run build -- --bundles appimage`. The output is in `src-tauri/target/release/bundle/appimage/`.
+Run `npm test` before submitting changes. To build a Linux AppImage and SHA-256 checksum, run `bash scripts/release-linux.sh`. The output is in `src-tauri/target/release/bundle/appimage/`.
 
 Bug reports and pull requests are welcome. Include your Linux distribution, app version and steps to reproduce the issue. Use sample data to keep private research out of public reports.
 
@@ -49,4 +49,4 @@ Bug reports and pull requests are welcome. Include your Linux distribution, app 
 
 Back up the entire workspace, including hidden folders. Enable Git only for repositories you trust, and check what you’re sharing before pushing. DOI lookups send the requested DOI to Crossref.
 
-[MIT License](LICENSE) © 2026 Antonio Pereira
+[Security and private reporting](SECURITY.md) · [MIT License](LICENSE) © 2026 Antonio Pereira

@@ -138,7 +138,8 @@ fn unpack(path: &Path, to: &Path) -> Result<()> {
     let mut total = 0;
     for n in 0..archive.len() {
         let f = archive.by_index(n).map_err(error)?;
-        let name = f.name().trim_end_matches('/');
+        let entry_name = f.name().map_err(error)?;
+        let name = entry_name.trim_end_matches('/');
         safe(name)?;
         if f.enclosed_name().is_none()
             || f.unix_mode()
