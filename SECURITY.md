@@ -1,6 +1,6 @@
 # Reporting a vulnerability
 
-Please use [Report a vulnerability](https://github.com/antonio-emilio/research-studio/security/advisories/new) if available. If the form is unavailable, open an issue asking for a private contact channel. Leave all details out of that issue.
+Please use [Report a vulnerability](https://github.com/antonio-emilio/researchstudio/security/advisories/new) if available. If the form is unavailable, open an issue asking for a private contact channel. Leave all details out of that issue.
 
 In private, include the app version, Linux distribution, impact and steps to reproduce using a fictional workspace. Remove credentials, personal paths and research data from logs and screenshots.
 

@@ -23,7 +23,7 @@ Research Studio is a Linux desktop app for managing research, from your first re
 
 ## Get started on Linux
 
-1. Check [Releases](https://github.com/antonio-emilio/research-studio/releases) for an AppImage. If available, allow it to run as a program in your file manager and open it. You can also build from source below.
+1. Download the Linux x86_64 AppImage from the [latest release](https://github.com/antonio-emilio/researchstudio/releases/latest). Allow it to run as a program in your file manager and open it.
 2. Choose **Create workspace** and select an empty folder. To try a sample note, copy [the demo workspace](examples/demo-workspace) elsewhere and open the copy.
 3. Select **Import paper**, open a PDF and highlight a passage. Change the color labels in **Settings** to fit your reading habits.
 
