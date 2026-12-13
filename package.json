@@ -1,6 +1,12 @@
 {
   "name": "research-studio",
   "version": "0.1.13",
+  "description": "A Linux desktop workspace for reading papers, planning research and writing manuscripts.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/antonio-emilio/research-studio.git"
+  },
   "private": true,
   "type": "module",
   "scripts": {

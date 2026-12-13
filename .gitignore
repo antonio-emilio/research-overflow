@@ -3,3 +3,14 @@ dist/
 src-tauri/target/
 src-tauri/gen/
 /public/pdfjs/
+
+# Local settings and generated files
+.env
+.env.*
+!.env.example
+.researchstudio-cache/
+__pycache__/
+*.log
+*.AppImage
+*.deb
+.DS_Store

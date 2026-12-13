@@ -1,27 +1,52 @@
 # Research Studio
 
-Research Studio is a Linux desktop application for keeping scientific papers and research records in a local workspace. Open a workspace directory from the welcome screen, import PDFs, write Markdown, draw diagrams and mind maps, search files and inspect local Git history.
+Research Studio is a Linux desktop app for managing research, from your first reading list to a submitted manuscript. Keep papers, notes, code, experiments and deadlines together in one project folder.
 
-This is a development release. The [implementation checklist](ROADMAP.md) records outstanding workflows and distribution verification.
+**Work offline, without an account.** Your files stay on your computer. Open your PDFs, Markdown notes, BibTeX files and LaTeX sources in other tools whenever you like.
 
-- [Build and prerequisites](BUILD.md)
-- [Installation](INSTALL.md)
-- [Development](DEVELOPMENT.md)
-- [Architecture](ARCHITECTURE.md)
-- [Workspace format and backups](DATA_FORMAT.md)
-- [Security](SECURITY.md)
-- [Testing](TESTING.md)
+![Research Studio showing a paper with a possible reference in yellow, a question in purple and notes alongside the original PDF](docs/screenshots/reading.png)
 
-To explore the supplied demonstration, copy `examples/demo-workspace` into a scratch directory and open the copy. The application creates and opens user-selected workspaces separately.
+## From a paper to a manuscript
 
-## Knowledge Graph
+- **Build a reading list.** Import PDFs or BibTeX search results. When you repeat a database search, import the new results under the same query to spot duplicates. Attach PDFs later.
+- **Connect your findings.** Give highlight colors your own meanings. Link a passage to a note, an experiment or a result and explore those connections in the Knowledge Graph.
+- **Plan the work.** Keep meeting notes in the journal and put deadlines on the calendar. Track milestones on the roadmap and see what’s due in the next two weeks.
+- **Write and revisit.** Cite papers from your library, turn experimental data into tables and plots, and move the PDF preview to a second monitor. Use Git snapshots to revisit an earlier submission without disturbing your current draft.
 
-Open the graph from the activity bar or the menu above an open document. See [Knowledge Graph](KNOWLEDGE_GRAPH.md) for the workflow, file format, renderer selection and known limitations.
+| [Dashboard](docs/screenshots/dashboard.png) | [Knowledge Graph](docs/screenshots/graph.png) |
+| --- | --- |
+| ![Upcoming deadlines and reading progress](docs/screenshots/dashboard.png) | ![Papers and experiments linked to canopy cover](docs/screenshots/graph.png) |
+| **[Research Roadmap](docs/screenshots/roadmap.png)** | **[LaTeX Studio](docs/screenshots/latex.png)** |
+| ![Fieldwork and writing milestones on a timeline](docs/screenshots/roadmap.png) | ![Manuscript source alongside its compiled PDF](docs/screenshots/latex.png) |
 
-## Research Roadmap and Research Snapshots
+*Screenshots use a fictional study of street trees and summer temperatures.*
 
-Open **Research Roadmap** to plan a study and **Research Snapshots** to preserve a committed milestone or explore its history. See [Planning and historical research](PLANNING.md) for the workflow, file formats, safety boundaries and remaining limitations.
+## Get started on Linux
 
-## LaTeX Studio
+1. Check [Releases](https://github.com/antonio-emilio/research-studio/releases) for an AppImage. If available, allow it to run as a program in your file manager and open it. You can also build from source below.
+2. Choose **Create workspace** and select an empty folder. To try a sample note, copy [the demo workspace](examples/demo-workspace) elsewhere and open the copy.
+3. Select **Import paper**, open a PDF and highlight a passage. Change the color labels in **Settings** to fit your reading habits.
 
-Open **LaTeX Studio** to create a paper or import an Overleaf archive. See [LaTeX Studio](LATEX.md) for installation, isolated compilation, editing, submission and limitations.
+Install Git if you want version history and snapshots. Local LaTeX compilation requires a TeX installation and Bubblewrap. Open **LaTeX Studio** to check your setup.
+
+<details>
+<summary>Build from source and contribute</summary>
+
+Install Node.js 22.18 or newer, npm, stable Rust and the [Tauri Linux prerequisites](https://tauri.app/start/prerequisites/). From the repository root, run these commands to start the desktop app.
+
+```sh
+npm ci
+npm run dev
+```
+
+Run `npm test` before submitting changes. To build an AppImage, run `npm run build -- --bundles appimage`. The output is in `src-tauri/target/release/bundle/appimage/`.
+
+Bug reports and pull requests are welcome. Include your Linux distribution, app version and steps to reproduce the issue. Use sample data to keep private research out of public reports.
+
+</details>
+
+## Your data
+
+Back up the entire workspace, including hidden folders. Enable Git only for repositories you trust, and check what you’re sharing before pushing. DOI lookups send the requested DOI to Crossref.
+
+[MIT License](LICENSE) © 2026 Antonio Pereira
