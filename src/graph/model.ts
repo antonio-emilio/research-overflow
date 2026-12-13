@@ -1,11 +1,11 @@
 import { parse } from 'yaml'
 
 export const relations =
-  'contributes_to belongs_to blocks achieves delivers documents preserves completed_at evidence_for related_to cites references contains part_of describes explains extends inspired_by supports contradicts compares_with implements uses evaluates validates produces depends_on addresses derived_from reproduces improves supersedes documented_in motivates limited_by'.split(
+  'based_on investigates tests challenges limits reported_in contributes_to belongs_to blocks achieves delivers documents preserves completed_at evidence_for related_to cites references contains part_of describes explains extends inspired_by supports contradicts compares_with implements uses evaluates validates produces depends_on addresses derived_from reproduces improves supersedes documented_in motivates limited_by'.split(
     ' ',
   )
 export const kinds =
-  'concept topic question gap hypothesis claim result figure dataset milestone decision chapter reference book interpretation'.split(
+  'evidence assumption methodology table conclusion limitation manuscript-section concept topic question gap hypothesis claim result figure dataset milestone decision chapter reference book interpretation'.split(
     ' ',
   )
 export type Entity = {
@@ -42,6 +42,7 @@ export type Style = {
   undirected: boolean
 }
 export type Store = {
+  science?: import('../science/model').Science
   edges: Edge[]
   styles: Record<string, Style>
   views: Record<string, Options>
@@ -152,7 +153,7 @@ export function extract({ path, text, modified, error }: Change): RecordData[] {
         tags: [],
         aliases: [],
         parent: a.paperId,
-        meta: { ...base, page: String(a.page), created: a.date },
+        meta: { ...base, page: String(a.page), created: a.date, quote:a.text||'',checksum:a.checksum||'' },
       },
       links: [{ target: a.paperId, type: 'part_of', origin: 'metadata' }],
     }))
@@ -305,6 +306,16 @@ export function extract({ path, text, modified, error }: Change): RecordData[] {
 }
 
 export function build(records: RecordData[], store: Store): Index {
+  if(store.science){
+    const {entities,matrices,reviews}=store.science
+    records=records.concat(entities.map(node=>({node,links:[]})))
+    function project(id:string,title:string,type:string,ids:string[]){
+      records.push({node:{id,title,type,path:'',meta:{},tags:[],aliases:[],description:''},
+        links:[...new Set(ids)].map(target=>({target,type:'based_on',origin:'metadata'}))})
+    }
+    for(const m of matrices)project(m.id,m.title,'matrix',[...m.rows,...Object.values(m.cells).flatMap(c=>c.sources)])
+    for(const r of reviews)project(r.id,r.title,'review',[r.matrix,...r.batches.flatMap(b=>b.ids),...r.history.flatMap(h=>h.source?[h.source]:[])])
+  }
   const manifests = new Map(records.filter((r) => r.node.meta.folder).map((r) => [r.node.id, r]))
   const combined: RecordData[] = []
   for (const r of records) {

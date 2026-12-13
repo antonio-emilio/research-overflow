@@ -14,7 +14,7 @@
     "ui:dev": "vite",
     "ui:build": "tsc --noEmit && vite build",
     "build": "tauri build",
-    "test": "node --test tests/pdf-text-layer.test.mjs tests/graph.test.mjs tests/planning.test.mjs tests/latex.test.mjs && cargo test --manifest-path src-tauri/Cargo.toml --no-default-features",
+    "test": "node --test tests/science.test.mjs tests/pdf-text-layer.test.mjs tests/graph.test.mjs tests/planning.test.mjs tests/latex.test.mjs && cargo test --manifest-path src-tauri/Cargo.toml --no-default-features",
     "preui:dev": "node scripts/prepare-pdf-assets.mjs",
     "preui:build": "node scripts/prepare-pdf-assets.mjs"
   },

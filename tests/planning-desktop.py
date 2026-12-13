@@ -81,6 +81,9 @@ with tempfile.TemporaryDirectory(prefix='studio-scroll-native-') as tmp:
                 result=wait(lambda:js('return window.commandResult'))
                 assert result.get('ok'),result
                 return result.get('value')
+            if os.getenv("RS_TEST_SCIENCE"):
+                exec(Path(__file__).with_name("science-desktop.py").read_text())
+                sys.exit(0)
             query=invoke('create_bibliography_query',name='Algorithm review',database='Local',expression='transform')
             batch=dict(filename='transform.bib',date=str(today),contents='@article{research2026,title={Transform research},author={Test, Author},year={2026}}')
             preview=invoke('preview_bibliography_run',id=query['id'],batch=batch)

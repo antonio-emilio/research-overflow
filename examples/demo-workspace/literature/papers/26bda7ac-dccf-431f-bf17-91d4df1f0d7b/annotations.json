@@ -1,0 +1,21 @@
+[
+  {
+    "id": "2330cc1b-bac2-4964-924e-758ac75c57da",
+    "paperId": "26bda7ac-dccf-431f-bf17-91d4df1f0d7b",
+    "date": "2026-01-02T10:00:00Z",
+    "kind": "highlight",
+    "color": "yellow",
+    "page": 1,
+    "checksum": "817783b4a8f984ff50e5d5bac5b9af3b5bbaef5dc0fb1fc7e49d0dae74761784",
+    "rectangles": [
+      [
+        0.075,
+        0.256,
+        0.61,
+        0.281
+      ]
+    ],
+    "text": "The shaded stone was two degrees cooler.",
+    "comment": "Fictional demo"
+  }
+]

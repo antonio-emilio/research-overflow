@@ -435,6 +435,16 @@ async fn save_paper(session: State<'_, Session>, paper: Paper, revision: String)
 }
 
 #[tauri::command]
+async fn discover(
+    session: State<'_, Session>,
+    provider: String,
+    query: String,
+) -> Result<String> {
+    session.active()?;
+    background(move || crate::metadata::discover(provider, query)).await
+}
+
+#[tauri::command]
 async fn lookup_doi(
     session: State<'_, Session>,
     doi: String,
@@ -932,7 +942,7 @@ pub fn run() {
             commit_bibliography_run,
             paper_document,
             save_paper,
-            lookup_doi,
+            discover, lookup_doi,
             import_image,
             load_image,
             pdf,
@@ -1010,7 +1020,7 @@ async fn graph_save(
 
 #[tauri::command]
 async fn graph_export(app: AppHandle, extension: String, bytes: Vec<u8>) -> Result<Option<String>> {
-    if !["png", "svg", "json", "csv", "graphml", "gexf", "md", "pdf", "html"].contains(&extension.as_str()) {
+    if !["png", "svg", "json", "csv", "graphml", "gexf", "md", "pdf", "html", "tex"].contains(&extension.as_str()) {
         return Err("Invalid export format".into());
     }
     background(move || {

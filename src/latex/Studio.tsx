@@ -1,3 +1,4 @@
+import {flowTex,matrixRows,tableTex,tex as scienceTex,type Science} from '../science/model'
 import { useState, useEffect, useMemo, useRef, type KeyboardEvent } from 'react'
 import {
   FileText,
@@ -44,6 +45,7 @@ type Props = {
   dark: boolean
   entries: Entry[]
   papers: Paper[]
+  science?: Science
   nodes?: Map<string, Entity>
   report: (e: unknown) => void
   open: (id: string) => void
@@ -251,6 +253,7 @@ function Manuscript({
   entries,
   papers,
   nodes,
+  science,
   report,
   open,
   openProject,
@@ -1007,6 +1010,11 @@ function Manuscript({
             )}
             {sidebar === 'Linked research' && (
               <>
+                {science&&<details><summary>Insert evidence and synthesis</summary>
+                  {science.entities.filter(n=>['claim','conclusion','evidence'].includes(n.type)).map(n=><button key={n.id} onClick={()=>run(()=>insert(scienceTex(n.title),[],[],[n.id]))}>Insert {n.type} · {n.title}</button>)}
+                  {science.matrices.map(m=><button key={m.id} onClick={()=>run(()=>insert(tableTex(matrixRows(m,papers)),[],[],[m.id]))}>Table · {m.title}</button>)}
+                  {science.reviews.map(r=><button key={r.id} onClick={()=>run(()=>insert(flowTex(r),[],[],[r.id]))}>Review figure · {r.title}</button>)}
+                </details>}
                 <button onClick={() => builder('Research')}>Add relationships</button>
                 <button disabled={!meta.citations.length} onClick={() => run(() => bibliography([]))}>
                   Sync references

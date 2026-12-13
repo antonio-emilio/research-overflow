@@ -18,20 +18,21 @@ const Latex = lazy(()=>import('./latex/Studio'))
 const Roadmap = lazy(()=>import('./planning/Roadmap'))
 const Snapshots = lazy(()=>import('./planning/Snapshots'))
 const History = lazy(()=>import('./planning/History'))
+const Science=lazy(()=>import('./science/Studio'))
 const Graph = lazy(() => import('./graph/Graph'))
 const Editor = lazy(() => import('./Editor').then(module => ({ default: module.Editor })))
 const DiagramEditor = lazy(() => import('./Diagram').then(module => ({ default: module.DiagramEditor })))
 const Reader = lazy(() => import('./Reader').then(module => ({ default: module.Reader })))
 
 const modules = [
-  ['Dashboard', LayoutDashboard, ''], ['Literature', Library, 'literature/'], ['Citations', Quote, ''],
+  ['Dashboard', LayoutDashboard, ''], ['Literature', Library, 'literature/'], ['Citations', Quote, ''], ['Evidence & Reviews', Network, ''],
   ['LaTeX Studio', PenLine, ''], ['Research Roadmap', ChartGantt, ''], ['Research Snapshots', Camera, ''],
   ['Knowledge Graph', Share2, ''], ['Knowledge', BookOpen, 'knowledge/'], ['Journal', CalendarDays, 'journal/'], ['Code & Projects', Braces, ''],
   ['Experiments', FlaskConical, 'experiments/'], ['Tasks', ClipboardList, 'tasks/'], ['Publications', FileText, 'publications/'],
   ['Search', Search, ''], ['Source Control', GitBranch, ''], ['Settings', Settings, ''], ['Diagrams', Network, 'diagrams/'],
 ] as const
 type Module = typeof modules[number][0]
-type Tab = { key: string; title: string; path?: string; id?: string; pinned?: boolean; projectFolder?: string; snapshot?: Snapshot; compare?:string; kind: 'latex' | 'roadmap' | 'snapshots' | 'history' | 'graph' | 'file' | 'paper' | 'metadata' | 'diagram' }
+type Tab = { key: string; title: string; path?: string; id?: string; pinned?: boolean; projectFolder?: string; snapshot?: Snapshot; compare?:string; kind: 'science' | 'latex' | 'roadmap' | 'snapshots' | 'history' | 'graph' | 'file' | 'paper' | 'metadata' | 'diagram' }
 type DiagramSummary = { path: string; title: string; kind: DiagramKind | null }
 type Task = { path: string; title: string; status: string; priority: string; due: string | null; kind: string; revision: string }
 type Meeting = { path: string; title: string; date: string | null }
@@ -116,7 +117,7 @@ function App() {
   const [snapshots,setSnapshots]=useState<Snapshot[]>([])
   const [graphRequest,setGraphRequest]=useState<{id:string;action:string;passage?:string}>({id:'',action:''})
   const [jump,setJump]=useState<{id:string;parent:string;page:number}>()
-  const graph=useGraph(opened?.root,generation,!!opened && (tabs.some(t=>['latex','graph','roadmap','snapshots','paper'].includes(t.kind)||t.path?.endsWith('.md'))||module==='Knowledge Graph'),report,snapshots)
+  const graph=useGraph(opened?.root,generation,!!opened && (tabs.some(t=>['science','latex','graph','roadmap','snapshots','paper'].includes(t.kind)||t.path?.endsWith('.md'))||module==='Knowledge Graph'),report,snapshots)
   const graphNodes=graph.snapshot?.index.nodes
   const unsaved = Object.values(dirty).some(Boolean)
 
@@ -224,7 +225,14 @@ function App() {
     setSplit('none');setSecond('')
     openTab({key:'latex:'+id,id,title,kind:'latex',path})
   }
+  const [focusScience,focusOn]=useState({id:''})
+  function science(id=''){
+    focusOn({id});setModule('Evidence & Reviews');setSplit('none');setSecond('')
+    openTab({key:'science',title:'Evidence & Reviews',kind:'science'})
+  }
   function openGraphNode(n:Entity){
+    if(['matrix','review'].includes(n.type)||graph.snapshot?.store.science?.entities.some(x=>x.id===n.id)){science(n.id);return}
+    if(n.meta.manuscript){openLatex(n.meta.manuscript,n.title,n.path.split('/manuscript/')[1]);return}
     if(n.path.endsWith('/manuscript.json')){openLatex(n.id,n.title);return}
     if(n.path.startsWith('roadmaps/')&&n.path.endsWith('/plan.json')){openPlan(n.id);return}
     if(n.type==='research-snapshot'){snapshot({id:n.id});return}
@@ -253,6 +261,7 @@ function App() {
     openTab({key:'snapshots',title:'Research Snapshots',kind:'snapshots'})
   }
   function selectModule(next: Module) {
+    if(next==='Evidence & Reviews'){science();return}
     if(next==='LaTeX Studio'){openLatex();return}
     if(next==='Research Roadmap'){openPlan();return}
     if(next==='Research Snapshots'){snapshot();return}
@@ -648,18 +657,22 @@ function App() {
     if(tab.kind==='roadmap')return <Roadmap markDirty={value=>setDirty(current=>current.roadmap===value?current:{...current,roadmap:value})} generation={generation} paths={entries.map(e=>e.path)} index={graph.snapshot?.index} events={calendarEvents} request={planRequest} open={id=>{const n=graphNodes?.get(id);if(n)openGraphNode(n);else openFile(id)}} snapshot={snapshot} report={report} createTask={(date,kind='task')=>promptEntity(kind==='meeting'?'Journal':'Tasks',date,kind)} graph={id=>showGraph('local',id)}/>
     if(tab.kind==='snapshots')return <Snapshots request={snapshotRequest} report={report} unsaved={unsaved} index={graph.snapshot?.index} onCatalog={setSnapshots} roadmap={openPlan} open={(s,compare)=>openTab({kind:'history',snapshot:s,compare,key:'history:'+s.commit+':'+(compare||''),title:'◷ '+s.title})}/>
     if(tab.kind==='history'&&tab.snapshot)return <History item={tab.snapshot} compareTo={tab.compare||''} unsaved={unsaved} report={report}/>
+    if(tab.kind==='science')return graph.snapshot?<Science {...graph.snapshot} focus={focusScience} save={graph.save} read={openPaper} open={openGraphNode} papers={papers} graph={id=>showGraph('local',id)} refresh={refresh} plan={openPlan}/>:<p className="empty">Indexing workspace…</p>
     if(tab.kind==='graph')return graph.snapshot?<Graph {...graph.snapshot} request={graphRequest} save={graph.save} rebuild={graph.rebuild} open={openGraphNode} report={report}/>:<p className="empty">Indexing research files…</p>
     const paper = papers.find(item => item.id === tab.id)
     const markDirty = (value: boolean) => setDirty(current => current[tab.key] === value ? current : { ...current, [tab.key]: value })
-    if(tab.kind==='latex')return <Latex id={tab.id||''} initial={tab.path} dark={dark} report={report} entries={entries} papers={papers} nodes={graphNodes} openProject={openLatex} open={id=>{const node=graphNodes?.get(id);if(node)openGraphNode(node);else{const paper=papers.find(p=>p.id===id);if(paper)openPaper(paper);else openFile(id)}}} markDirty={markDirty} saveRequest={saveRequests[tab.key]??0} git={()=>selectModule('Source Control')} snapshot={snapshot} roadmap={openPlan}/>
+    if(tab.kind==='latex')return <Latex science={graph.snapshot?.store.science} id={tab.id||''} initial={tab.path} dark={dark} report={report} entries={entries} papers={papers} nodes={graphNodes} openProject={openLatex} open={id=>{const node=graphNodes?.get(id);if(node)openGraphNode(node);else{const paper=papers.find(p=>p.id===id);if(paper)openPaper(paper);else openFile(id)}}} markDirty={markDirty} saveRequest={saveRequests[tab.key]??0} git={()=>selectModule('Source Control')} snapshot={snapshot} roadmap={openPlan}/>
     if (tab.kind === 'diagram' && tab.path) return <DiagramEditor path={tab.path} onDirty={markDirty}
       saveRequest={saveRequests[tab.key] ?? 0} report={report} />
     if (tab.kind === 'metadata' && tab.id) return <Metadata attachPdf={attachPaper} attaching={working} folders={libraryFolders} id={tab.id} generation={generation} report={report} onSaved={refresh} onDirty={markDirty} saveRequest={saveRequests[tab.key] ?? 0} />
     if (tab.projectFolder === undefined && tab.path?.toLowerCase().endsWith('.pdf')) {
       if (tab.id && !paper) return <p className="empty">Loading article metadata…</p>
       return <div className="paper-tab">
-        {paper && <div className="toolbar"><BookOpen /><strong>{paper.title}</strong><span className="pill">{paper.status}</span><button onClick={() => openPaper(paper, true)}>Edit metadata</button></div>}
-        <Reader jump={jump?.parent===paper?.id?jump:undefined} connections={id=>graph.snapshot?.index.adj.get(id)?.length??0} graph={(id,action,passage)=>showGraph(action,id,passage)} path={tab.path} paper={paper} report={report} preferences={reading} editColors={openColorLabels} onNotesDirty={markDirty} saveRequest={saveRequests[tab.key] ?? 0} onPage={paper ? async page => {
+        {paper && <div className="toolbar"><BookOpen /><strong>{paper.title}</strong><span className="pill">{paper.status}</span><button onClick={() => openPaper(paper, true)}>Edit metadata</button><button onClick={()=>science(paper.id)}>Provenance</button></div>}
+        <Reader evidence={id=>{
+          science(id)
+          setActive(tab.key);setSplit('side');setSecond('science')
+        }} jump={jump?.parent===paper?.id?jump:undefined} connections={id=>graph.snapshot?.index.adj.get(id)?.length??0} graph={(id,action,passage)=>showGraph(action,id,passage)} path={tab.path} paper={paper} report={report} preferences={reading} editColors={openColorLabels} onNotesDirty={markDirty} saveRequest={saveRequests[tab.key] ?? 0} onPage={paper ? async page => {
           try {
             const [latest, revision] = await call<[Paper, string]>('paper_document', { id: paper.id })
             if (latest.page !== page) await call('save_paper', { paper: { ...latest, page }, revision })
@@ -683,7 +696,7 @@ function App() {
       <nav className="activity-bar" aria-label="Modules">
         {modules.map(([label, Icon]) => <button key={label} title={label} aria-label={label} aria-current={module === label ? 'page' : undefined} onClick={() => selectModule(label)}><Icon /></button>)}
       </nav>
-      {sidebar && !['LaTeX Studio','Knowledge Graph','Research Roadmap','Research Snapshots'].includes(module) && <aside className="sidebar">
+      {sidebar && !['Evidence & Reviews','LaTeX Studio','Knowledge Graph','Research Roadmap','Research Snapshots'].includes(module) && <aside className="sidebar">
         <div className="side-heading"><span>{module === 'Dashboard' ? 'Workspace' : module}</span><button title="Hide sidebar" onClick={() => setSidebar(false)}><PanelLeft /></button></div>
         <div className="side-name"><Folder /> {opened.workspace.name}</div>
         {module === 'Literature' ? <>

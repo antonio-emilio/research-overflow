@@ -1,0 +1,21 @@
+[
+  {
+    "id": "da8fa62d-36ad-4b36-9992-ba3fbf09f336",
+    "paperId": "5b59e22d-7883-4136-9f2a-c1d22285bddc",
+    "date": "2026-01-02T10:00:00Z",
+    "kind": "highlight",
+    "color": "yellow",
+    "page": 1,
+    "checksum": "1948dffed1e4dc3c62954804b0f0f2b3952b5066907d8fc921367180352aaf5b",
+    "rectangles": [
+      [
+        0.075,
+        0.256,
+        0.5,
+        0.281
+      ]
+    ],
+    "text": "The wood showed no difference.",
+    "comment": "Fictional demo"
+  }
+]

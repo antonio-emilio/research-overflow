@@ -21,6 +21,14 @@ Research Studio is a Linux desktop app for managing research, from your first re
 
 *Screenshots use a fictional study of street trees and summer temperatures.*
 
+## Evidence & Reviews · development build
+
+Trace a claim to its PDF passage, compare findings in a matrix and track screening decisions through a systematic review. Search Crossref or arXiv by choice, then work offline with saved records. These additions require building from source until the next release.
+
+[Follow the fictional shade study from discovery to a manuscript](docs/evidence.md)
+
+![Evidence linked to a PDF passage](docs/screenshots/provenance.png)
+
 ## Get started on Linux
 
 1. Download the Linux x86_64 AppImage from the [latest release](https://github.com/antonio-emilio/researchstudio/releases/latest). Allow it to run as a program in your file manager and open it.

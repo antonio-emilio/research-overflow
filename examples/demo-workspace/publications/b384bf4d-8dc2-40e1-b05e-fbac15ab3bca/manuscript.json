@@ -1,0 +1,16 @@
+{
+  "id": "b384bf4d-8dc2-40e1-b05e-fbac15ab3bca",
+  "title": "Fictional shade synthesis",
+  "type": "manuscript",
+  "kind": "Article",
+  "main": "main.tex",
+  "engine": "pdflatex",
+  "status": "Draft",
+  "citations": [],
+  "references": [
+    "f9e02fdf-e57e-483a-8439-a2b56656107a",
+    "3604c145-cf2b-4ab9-b080-628cf52a1cb2"
+  ],
+  "comments": [],
+  "created": 1767350000
+}

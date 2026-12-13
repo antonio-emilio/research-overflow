@@ -1,0 +1,22 @@
+{
+  "id": "5b59e22d-7883-4136-9f2a-c1d22285bddc",
+  "title": "Fictional shade trial on wood",
+  "authors": [
+    "Demo Team"
+  ],
+  "year": 2025,
+  "doi": "",
+  "citation_key": "demoShade1",
+  "checksum": "1948dffed1e4dc3c62954804b0f0f2b3952b5066907d8fc921367180352aaf5b",
+  "status": "Reading",
+  "page": 1,
+  "tags": [
+    "fictional"
+  ],
+  "collections": [],
+  "notes": "Fictional demo only",
+  "bibliographic": {
+    "abstract_text": "The wood showed no difference.",
+    "source": "Fictional training data"
+  }
+}

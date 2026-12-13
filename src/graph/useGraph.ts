@@ -32,6 +32,7 @@ export function useGraph(
       .then(([delta, doc]) => {
         if (stopped) return
         const store: Store = { ...empty, ...(doc ? JSON.parse(doc.text) : {}) }
+        if(store.science && (store.science.version!==1 || ![store.science.entities,store.science.reviews,store.science.matrices,store.science.audit,store.science.searches].every(Array.isArray))) throw Error("Unsupported science schema. Restore graph.json or upgrade Research Studio.")
         const maps = [store.views, store.styles, store.redirects, store.aliases, store.colors]
         if (
           maps.some((v) => !v || typeof v !== 'object' || Array.isArray(v)) ||

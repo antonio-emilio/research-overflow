@@ -1,0 +1,81 @@
+.science {
+  height: 100%;
+  overflow: auto;
+  background: var(--canvas);
+  padding: 0 4% 60px;
+  overflow-wrap: anywhere;
+}
+.science nav {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--canvas);
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.science :is(button, input, textarea, select) {
+  margin: 4px;
+  padding: 7px;
+  max-width: 95%;
+  white-space: normal;
+}
+.science button {
+  background: var(--hover);
+}
+.science button[aria-pressed='true'],
+.science button:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.science fieldset {
+  border: none;
+  min-width: 0;
+  padding: 0;
+}
+.science :is(article, form, details) {
+  padding: 14px;
+  margin: 14px 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.science textarea {
+  display: block;
+  width: 95%;
+  min-height: 76px;
+}
+.science summary {
+  cursor: pointer;
+}
+.science .pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(265px, 1fr));
+  gap: 14px;
+}
+.science [role='alert'] {
+  color: var(--warn);
+}
+.science table {
+  border-collapse: collapse;
+}
+.science :is(th, td) {
+  border: 1px solid var(--line);
+  padding: 6px;
+  min-width: 148px;
+  vertical-align: top;
+}
+.science th {
+  position: sticky;
+  top: 0;
+  background: var(--sidebar);
+  z-index: 1;
+}
+.science td:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--surface);
+}
+.science td button {
+  width: 95%;
+  min-height: 38px;
+}

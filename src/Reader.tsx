@@ -14,7 +14,7 @@ type Mark = {
   color?: HighlightColor
 }
 export type ReadingView = { page: number; zoom: number; fit: 'width' | 'page' | null; turns: number }
-type Props = { compiled?:{initial?:ReadingView;remember?:(view:ReadingView)=>void;id:string;token:string;point?:{page:number,x:number,y:number};reverse:(page:number,x:number,y:number)=>void}; historical?:{hash:string;annotations:string}; connections:(id:string)=>number; jump?:{id:string;page:number}; graph:(id:string,action:string,passage?:string)=>void; path: string; paper?: Paper; onPage?: (page: number) => void; report: (message: unknown) => void
+type Props = { evidence?:(id:string)=>void; compiled?:{initial?:ReadingView;remember?:(view:ReadingView)=>void;id:string;token:string;point?:{page:number,x:number,y:number};reverse:(page:number,x:number,y:number)=>void}; historical?:{hash:string;annotations:string}; connections:(id:string)=>number; jump?:{id:string;page:number}; graph:(id:string,action:string,passage?:string)=>void; path: string; paper?: Paper; onPage?: (page: number) => void; report: (message: unknown) => void
   preferences?: ReadingPreferences; editColors?: () => void; onNotesDirty?: (dirty: boolean) => void; saveRequest?: number }
 type PageFrame = {
   key: string
@@ -35,7 +35,7 @@ function rotateRectangle(rect: Mark['rectangles'][number], turns: number): Mark[
   }
 }
 
-export function Reader({ compiled,historical,connections,jump, graph, path, paper, onPage, report, preferences = emptyReading, editColors, onNotesDirty, saveRequest }: Props) {
+export function Reader({ evidence,compiled,historical,connections,jump, graph, path, paper, onPage, report, preferences = emptyReading, editColors, onNotesDirty, saveRequest }: Props) {
   const [source, setSource] = useState<{ bytes: Uint8Array; checksum: string; pdf: PDFDocumentProxy }>()
   const [page, setPage] = useState(compiled?.initial?.page ?? paper?.page ?? 1)
   const [zoom, setZoom] = useState(compiled?.initial?.zoom ?? 1)
@@ -232,11 +232,12 @@ export function Reader({ compiled,historical,connections,jump, graph, path, pape
       else if(deletedMark&&next.some(item=>item.id===deletedMark.id))setDeletedMark(undefined)
       setMarks(next)
       setRevision(newRevision)
+      return true
     } catch (error) { report(error) }
     finally { setBusy(false) }
   }
 
-  function capture(kind: Mark['kind']) {
+  function capture(kind: Mark['kind'], extract=false) {
     if (!paper || !sheet.current || !visibleFrame) return
     const selection = window.getSelection()
     const bounds = sheet.current.getBoundingClientRect()
@@ -255,8 +256,10 @@ export function Reader({ compiled,historical,connections,jump, graph, path, pape
         ], 4 - turns))
       }
     }
-    void store([...marks, { id: crypto.randomUUID(), paperId: paper.id, checksum: paper.checksum, page, kind, text, comment: '',
+    const id=crypto.randomUUID()
+    void store([...marks, { id, paperId: paper.id, checksum: paper.checksum, page, kind, text, comment: '',
       date: new Date().toISOString(), rectangles, ...(kind === 'highlight' ? { color: highlightColor } : {}) }])
+      .then(saved=>{if(saved&&extract)evidence?.(id)})
     selection?.removeAllRanges()
   }
 
@@ -306,6 +309,7 @@ export function Reader({ compiled,historical,connections,jump, graph, path, pape
           {colorKeys.map(color => <option key={color} value={color}>{palette[color].name} · {colorLabel(preferences, color)}</option>)}
         </select>
         <button disabled={!verified || !ready || busy || !visibleFrame?.textReady} onMouseDown={e => e.preventDefault()} onClick={() => capture('quotation')}><Quote /> Quote</button>
+        {evidence&&<button disabled={!verified||!ready||busy||!visibleFrame?.textReady} onMouseDown={e=>e.preventDefault()} onClick={()=>capture('quotation',true)}>Quote as evidence</button>}
         <button title="Bookmark this page" disabled={!verified || !ready || busy || !visibleFrame} onClick={() => capture('bookmark')}><BookMarked /></button>
         <button disabled={!verified || !ready || busy} onClick={() => void exportPdf()}><Download /> Export flattened PDF</button>
         <button onClick={() => setPanel(!panel)}>Annotations</button>
@@ -355,7 +359,7 @@ export function Reader({ compiled,historical,connections,jump, graph, path, pape
         </select>
         {deletedMark&&<button disabled={busy||!verified} onClick={()=>void store([...marks,deletedMark])}>Undo annotation deletion</button>}
         {!marks.length && <p>Select text to highlight it or save a quotation.</p>}
-        {marks.filter(mark => !colorFilter || (mark.kind === 'highlight' && (mark.color ?? 'yellow') === colorFilter)).map(mark => <article key={mark.id}>{!historical&&<button onClick={()=>graph(mark.id,'local')}>Local graph</button>}
+        {marks.filter(mark => !colorFilter || (mark.kind === 'highlight' && (mark.color ?? 'yellow') === colorFilter)).map(mark => <article key={mark.id}>{evidence&&mark.text&&<button disabled={!verified||mark.checksum!==source?.checksum} onClick={()=>evidence(mark.id)}>Evidence / extract</button>}{!historical&&<button onClick={()=>graph(mark.id,'local')}>Local graph</button>}
           <button className="link-button" onClick={() => { navigate(mark.page); setSelectedMark(mark.id) }}>{mark.kind} · Page {mark.page}</button>
           {!historical&&mark.kind === 'highlight' && <select aria-label="Change highlight color" disabled={busy || !verified} value={mark.color ?? 'yellow'}
             onChange={e => void store(marks.map(item => item.id === mark.id ? { ...item, color: e.target.value as HighlightColor } : item))}>

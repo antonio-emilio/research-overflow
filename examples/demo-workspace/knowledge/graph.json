@@ -1,0 +1,225 @@
+{
+  "edges": [
+    {
+      "source": "4e7cf009-fbc0-45b4-a448-e54624f9c4dc",
+      "type": "tests",
+      "target": "61769e67-0b91-4c6b-a599-191d318332e9",
+      "id": "4e088c6c-bc5a-4d3c-a9f5-84dd5e3be11e",
+      "origin": "manual",
+      "created": "2026-01-02T10:00:00Z"
+    },
+    {
+      "source": "4e7cf009-fbc0-45b4-a448-e54624f9c4dc",
+      "type": "produces",
+      "target": "c5340e7a-1ea6-4fe6-bab4-91b65343215e",
+      "id": "82002b1f-53f5-4070-ab57-cc4e37a73ae7",
+      "origin": "manual",
+      "created": "2026-01-02T10:00:00Z"
+    },
+    {
+      "source": "c5340e7a-1ea6-4fe6-bab4-91b65343215e",
+      "type": "supports",
+      "target": "f9e02fdf-e57e-483a-8439-a2b56656107a",
+      "id": "efaba18e-7d86-4eb6-9f77-7102d1510fa0",
+      "origin": "manual",
+      "created": "2026-01-02T10:00:00Z"
+    },
+    {
+      "source": "4e7cf009-fbc0-45b4-a448-e54624f9c4dc",
+      "type": "investigates",
+      "target": "8c89af4d-d3fc-48df-bea5-3488692d32b9",
+      "id": "81d37592-c686-4bc5-b6d8-1e7b1d2968a9",
+      "origin": "manual",
+      "created": "2026-01-02T10:00:00Z"
+    },
+    {
+      "source": "2330cc1b-bac2-4964-924e-758ac75c57da",
+      "type": "supports",
+      "target": "61769e67-0b91-4c6b-a599-191d318332e9",
+      "id": "9e90d41b-b7f5-4920-9789-a8a7dfebc3d0",
+      "origin": "manual",
+      "created": "2026-01-02T10:00:00Z"
+    },
+    {
+      "source": "da8fa62d-36ad-4b36-9992-ba3fbf09f336",
+      "type": "contradicts",
+      "target": "61769e67-0b91-4c6b-a599-191d318332e9",
+      "id": "bb497014-5fde-494a-b6af-94f81b5f82c9",
+      "origin": "manual",
+      "created": "2026-01-02T10:00:00Z"
+    }
+  ],
+  "styles": {},
+  "views": {},
+  "redirects": {},
+  "colors": {},
+  "rejected": [],
+  "aliases": {},
+  "science": {
+    "version": 1,
+    "entities": [
+      {
+        "id": "8c89af4d-d3fc-48df-bea5-3488692d32b9",
+        "type": "question",
+        "title": "Does shade reduce surface temperature?",
+        "path": "",
+        "tags": [
+          "fictional"
+        ],
+        "aliases": [],
+        "meta": {
+          "created": "2026-01-02T10:00:00Z",
+          "status": "Demo"
+        },
+        "description": "Fictional training data"
+      },
+      {
+        "id": "61769e67-0b91-4c6b-a599-191d318332e9",
+        "type": "hypothesis",
+        "title": "Shaded surfaces are cooler",
+        "path": "",
+        "tags": [
+          "fictional"
+        ],
+        "aliases": [],
+        "meta": {
+          "created": "2026-01-02T10:00:00Z",
+          "status": "Demo"
+        },
+        "description": "Fictional training data"
+      },
+      {
+        "id": "f9e02fdf-e57e-483a-8439-a2b56656107a",
+        "type": "claim",
+        "title": "Cooling may depend on surface material",
+        "path": "",
+        "tags": [
+          "fictional"
+        ],
+        "aliases": [],
+        "meta": {
+          "created": "2026-01-02T10:00:00Z",
+          "status": "Demo"
+        },
+        "description": "Fictional training data"
+      },
+      {
+        "id": "c5340e7a-1ea6-4fe6-bab4-91b65343215e",
+        "type": "result",
+        "title": "Demo cooling on stone",
+        "path": "",
+        "tags": [
+          "fictional"
+        ],
+        "aliases": [],
+        "meta": {
+          "created": "2026-01-02T10:00:00Z",
+          "status": "Demo"
+        },
+        "description": "Fictional training data"
+      }
+    ],
+    "reviews": [
+      {
+        "id": "3604c145-cf2b-4ab9-b080-628cf52a1cb2",
+        "title": "Shade evidence · fictional",
+        "protocol": "Include controlled shade trials. Exclude simulations without a comparison.",
+        "quality": [
+          "Was a control used?"
+        ],
+        "batches": [
+          {
+            "id": "86c92592-4cca-42b2-94fe-3f5de51e7a1f",
+            "provider": "Fictional index",
+            "at": "2026-01-02T10:00:00Z",
+            "query": "shade",
+            "ids": [
+              "26bda7ac-dccf-431f-bf17-91d4df1f0d7b",
+              "5b59e22d-7883-4136-9f2a-c1d22285bddc"
+            ],
+            "origin": "demo"
+          }
+        ],
+        "history": [
+          {
+            "stage": "Screen",
+            "at": "2026-01-02T10:00:00Z",
+            "paper": "26bda7ac-dccf-431f-bf17-91d4df1f0d7b",
+            "value": "Retrieve",
+            "reason": "Demo",
+            "source": ""
+          },
+          {
+            "stage": "Full text",
+            "at": "2026-01-02T10:00:00Z",
+            "paper": "26bda7ac-dccf-431f-bf17-91d4df1f0d7b",
+            "value": "Include",
+            "reason": "Demo",
+            "source": ""
+          },
+          {
+            "stage": "Study",
+            "at": "2026-01-02T10:00:00Z",
+            "paper": "26bda7ac-dccf-431f-bf17-91d4df1f0d7b",
+            "value": "A",
+            "reason": "Demo",
+            "source": ""
+          }
+        ],
+        "matrix": "1a371305-ba8f-410f-9e73-b7c3945fd561"
+      }
+    ],
+    "matrices": [
+      {
+        "title": "Shade trial extraction",
+        "id": "1a371305-ba8f-410f-9e73-b7c3945fd561",
+        "columns": [
+          {
+            "title": "Population",
+            "id": "c2da46e6-7466-49e5-ad4c-24a28dc77e72",
+            "type": "Text",
+            "options": []
+          },
+          {
+            "title": "Intervention",
+            "id": "ceaa2180-0c6a-4934-9533-cea187fc9ed2",
+            "type": "Text",
+            "options": []
+          },
+          {
+            "title": "Control",
+            "id": "57b7366a-11e7-43d9-85fc-0547941b66a1",
+            "type": "Text",
+            "options": []
+          },
+          {
+            "title": "Outcome",
+            "id": "2069d9b0-a009-4ad3-9daf-6ef2dbfffeb5",
+            "type": "Text",
+            "options": []
+          },
+          {
+            "title": "Uncertainty",
+            "id": "66498abe-07f5-4b79-afaa-08fd3020f1f0",
+            "type": "Text",
+            "options": []
+          }
+        ],
+        "rows": [
+          "26bda7ac-dccf-431f-bf17-91d4df1f0d7b"
+        ],
+        "cells": {
+          "26bda7ac-dccf-431f-bf17-91d4df1f0d7b/2069d9b0-a009-4ad3-9daf-6ef2dbfffeb5": {
+            "value": "2 degrees cooler",
+            "note": "Fictional observation",
+            "sources": [
+              "2330cc1b-bac2-4964-924e-758ac75c57da"
+            ]
+          }
+        }
+      }
+    ],
+    "searches": [],
+    "audit": []
+  }
+}

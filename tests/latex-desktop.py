@@ -12,7 +12,7 @@ field('input[placeholder="Author"]','Researcher','input')
 field('select[aria-label="Manuscript template"]','IEEE conference','change')
 button('Create manuscript')
 wait(lambda:js("return !!document.querySelector('.lt .cm-content')"))
-metadata=next(workspace.glob('publications/*/manuscript.json'))
+metadata=next(p for p in workspace.glob('publications/*/manuscript.json') if json.loads(p.read_text())['title']=='Local paper')
 manuscript=metadata.parent/'manuscript'
 article=manuscript/'main.tex'
 def cm(script):
@@ -42,7 +42,7 @@ button('For')
 insert()
 builder('Cite')
 wait(lambda:shown('Transform research'))
-js("document.querySelector('.lt-pick input').click()")
+js("[...document.querySelectorAll('.lt-pick')].find(p=>p.innerText.includes('Transform research')).querySelector('input').click()")
 wait(lambda:shown('Quote · A historical quotation'))
 button('Quote · A historical quotation')
 insert()

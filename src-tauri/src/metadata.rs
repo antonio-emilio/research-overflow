@@ -130,3 +130,78 @@ pub fn crossref(input: &str) -> Result<Retrieved> {
         },
     })
 }
+
+pub fn discover(provider: String, query: String) -> Result<String> {
+    use std::{sync::Mutex, time::Instant};
+    static NEXT: Mutex<Option<Instant>> = Mutex::new(None);
+    if query.trim().is_empty() || query.len() > 1000 || query.chars().any(char::is_control) {
+        return Err("Enter a single search expression up to 1000 bytes".into());
+    }
+    let encoded: String = query
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect();
+    let url = match provider.as_str() {
+        "Crossref" => {
+            format!("https://api.crossref.org/works?query.bibliographic={encoded}&rows=20")
+        }
+        "Title" => format!("https://api.crossref.org/works?query.title={encoded}&rows=20"),
+        "Author" => format!("https://api.crossref.org/works?query.author={encoded}&rows=20"),
+        "Venue" => {
+            format!("https://api.crossref.org/works?query.container-title={encoded}&rows=20")
+        }
+        "DOI" if query.starts_with("10.") && query.contains('/') => {
+            format!("https://api.crossref.org/works/{encoded}")
+        }
+        "arXiv" => {
+            format!("https://export.arxiv.org/api/query?search_query={encoded}&max_results=20")
+        }
+        _ => return Err("Unsupported discovery provider".into()),
+    };
+    {
+        let mut last = NEXT.lock().map_err(error)?;
+        if last.is_some_and(|t| Instant::now() < t) {
+            return Err(
+                "Please wait before retrying. Searches are spaced by at least four seconds.".into(),
+            );
+        }
+        *last = Some(Instant::now() + Duration::from_secs(4));
+    }
+    let config = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(20)))
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .build();
+    let mut response = ureq::Agent::new_with_config(config)
+        .get(&url)
+        .header("User-Agent", "ResearchStudio/1.0")
+        .call()
+        .map_err(error)?;
+    if !response.status().is_success() {
+        let wait = response
+            .headers()
+            .get("Retry-After")
+            .and_then(|x| x.to_str().ok())
+            .unwrap_or("later");
+        if response.status().as_u16() == 429 || wait != "later" {
+            let mut next = NEXT.lock().map_err(error)?;
+            let delay = wait.parse::<u64>().unwrap_or(60).max(4);
+            *next = Instant::now()
+                .checked_add(Duration::from_secs(delay))
+                .or(*next);
+        }
+        return Err(format!("{} · retry {wait}", response.status()));
+    }
+    response
+        .body_mut()
+        .with_config()
+        .limit(4 * 1024 * 1024)
+        .read_to_string()
+        .map_err(error)
+}
