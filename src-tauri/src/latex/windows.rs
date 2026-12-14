@@ -151,6 +151,55 @@ fn allow_work(folder: &Path, sid: PSID) -> Result<()> {
     }
 }
 
+// Kpathsea enumerates every parent of a path to expand short names. Give
+// it a drive root for each permitted tree instead of granting list access
+// on the user's profile, the system drive or any other ancestor.
+struct Drive {
+    name: Vec<u16>,
+    target: Vec<u16>,
+    root: PathBuf,
+}
+
+impl Drive {
+    fn mount(path: &Path) -> Result<Self> {
+        use windows_sys::Win32::Storage::FileSystem::*;
+        let target = wide(native_path(path).to_str().ok_or("Invalid local path")?);
+        let occupied = unsafe { GetLogicalDrives() };
+        if occupied == 0 {
+            return Err(error(std::io::Error::last_os_error()));
+        }
+        for letter in (b'D'..=b'Z').rev() {
+            if occupied & (1 << (letter - b'A')) != 0 {
+                continue;
+            }
+            let label = format!("{}:", letter as char);
+            let name = wide(&label);
+            if unsafe { DefineDosDeviceW(DDD_NO_BROADCAST_SYSTEM, name.as_ptr(), target.as_ptr()) }
+                != 0
+            {
+                return Ok(Self {
+                    name,
+                    target,
+                    root: PathBuf::from(format!("{label}\\")),
+                });
+            }
+        }
+        Err("No temporary drive letter available for isolated TeX".into())
+    }
+}
+impl Drop for Drive {
+    fn drop(&mut self) {
+        use windows_sys::Win32::Storage::FileSystem::*;
+        unsafe {
+            DefineDosDeviceW(
+                DDD_NO_BROADCAST_SYSTEM | DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE,
+                self.name.as_ptr(),
+                self.target.as_ptr(),
+            );
+        }
+    }
+}
+
 pub(super) fn execute(
     cmd: Command,
     work: &Path,
@@ -159,19 +208,32 @@ pub(super) fn execute(
 ) -> Result<(bool, String)> {
     files(work)?;
     let root = std::env::var("SystemRoot").map_err(error)?;
-    let program = cmd.get_program().to_str().ok_or("Invalid TeX executable")?;
-    let bin = Path::new(program)
-        .parent()
-        .ok_or("Missing TeX folder")?
-        .display();
-    let cwd = wide(
+    static MOUNTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = MOUNTS.lock().map_err(error)?;
+    let executable = Path::new(cmd.get_program());
+    let folder = executable.parent().ok_or("Missing compiler directory")?;
+    let runtime = folder
+        .ancestors()
+        .find(|p| p.file_name().is_some_and(|n| n == "bin"))
+        .and_then(Path::parent)
+        .filter(|p| p.parent().is_some())
+        .unwrap_or(folder);
+    let tex = Drive::mount(runtime)?;
+    let temp = Drive::mount(work)?;
+    let executable = tex
+        .root
+        .join(executable.strip_prefix(runtime).map_err(error)?);
+    let program = executable.to_str().ok_or("Invalid compiler path")?;
+    let bin = executable.parent().unwrap().display();
+    let working = temp.root.join(
         cmd.get_current_dir()
             .unwrap()
-            .to_str()
-            .ok_or("Invalid working directory")?,
+            .strip_prefix(work)
+            .map_err(error)?,
     );
+    let cwd = wide(working.to_str().ok_or("Invalid working directory")?);
     let mut args = Vec::new();
-    for arg in std::iter::once(cmd.get_program()).chain(cmd.get_args()) {
+    for arg in std::iter::once(executable.as_os_str()).chain(cmd.get_args()) {
         let s = arg.to_str().ok_or("Invalid TeX argument")?;
         if s.contains(['"', '\0']) || s.ends_with('\\') {
             return Err("Invalid TeX argument".into());
@@ -185,7 +247,7 @@ pub(super) fn execute(
         .find(|(k, _)| *k == "LIMIT_MB")
         .and_then(|(_, v)| v?.to_str()?.parse::<usize>().ok())
         .ok_or("Missing job limit")?;
-    let dir = work.display();
+    let dir = temp.root.display();
     let mut env:Vec<u16>=format!("APPDATA={dir}\0HOME={dir}\0LOCALAPPDATA={dir}\0MKTEXFMT=0\0MKTEXPK=0\0openin_any=p\0openout_any=p\0PATH={bin};{root}\\System32\0shell_escape=f\0SystemRoot={root}\0TEMP={dir}\0TEXMFVAR={dir}\0TMP={dir}\0USERPROFILE={dir}\0WINDIR={root}\0\0").encode_utf16().collect();
     let mut log = tempfile::tempfile().map_err(error)?;
     let input = File::open("NUL").map_err(error)?;
@@ -312,7 +374,7 @@ pub(super) fn execute(
         log.take(8 * MB).read_to_end(&mut bytes).map_err(error)?;
         let output = String::from_utf8_lossy(&bytes)
             .replace('\\', "/")
-            .replace(&dir.to_string().replace('\\', "/"), "/work");
+            .replace(&dir.to_string().replace('\\', "/"), "/work/");
         Ok((code == 0, output))
     }
 }
